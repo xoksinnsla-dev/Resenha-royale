@@ -1,0 +1,394 @@
+// Ponto de entrada: carrega tudo, alterna entre lobby e partida e roda o laço principal.
+import * as THREE from 'three';
+import { Models, setCheapMaterials } from './assets.js';
+import { loadDecalImages } from './characters.js';
+import { loadHeart } from './coracao.js';
+import { buildWorld } from './world.js';
+import { makeLights, HORIZON } from './environment.js';
+import { Game } from './game.js';
+import { Lobby, makeImages } from './lobby.js';
+import { HUD } from './hud.js';
+import { Input } from './input.js';
+import { GameAudio } from './audio.js';
+import { SETTINGS, DIFFICULTY } from './config.js';
+import { abreConta } from './conta.js';
+import { emblema } from './telas.js';
+import { RANQUES, nivelDe } from './regras.js';
+
+const $ = (id) => document.getElementById(id);
+const PIXELS = [1, 1.25, 1.75];
+const VIEW = [170, 220, 290];
+const HELP_PC = 'WASD anda · Shift corre · Espaço pula · C agacha · Mouse mira e atira (botão direito aproxima) · R recarrega · E pega e abre baú · Q cura · T troca a cura · 1 a 4 trocam de arma · 5 soco · G habilidade · V parede · E entra e sai de carro, moto e lançador (Espaço freia) · E também levanta o parceiro caído · M mapa · B dança · Esc pausa. Se o mouse não travar, leve o cursor até a borda para girar.';
+const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. No duo, chegue perto do parceiro caído e toque em LEVANTAR. Toque no minimapa para abrir o mapa e nas armas para trocar.';
+
+const get = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const set = (k, v) => { try { localStorage.setItem(k, v); return localStorage.getItem(k) === String(v); } catch { return false; } };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+function load(key, def) {
+  try { return { ...def, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...def }; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* sem armazenamento: vale só nesta visita */ }
+}
+function progress(p, label) {
+  $('loadBar').style.width = Math.round(p * 100) + '%';
+  if (label) $('loadText').textContent = label;
+}
+
+async function boot(data = {}) {
+  const settings = Object.assign(load('resenha.cfg', SETTINGS), data.settings);
+  let conta = null;
+  if (!DIFFICULTY[settings.difficulty]) settings.difficulty = 'medio';
+  if (![15, 23, 31].includes(settings.bots)) settings.bots = 23;
+  settings.landscape = settings.landscape !== false;
+  window.claude?.hot?.snapshot?.(() => ({ settings, perfil: conta?.perfil }));
+
+  const app = $('app'), canvas = $('view');
+  const input = new Input($('touch'), canvas);
+  document.body.classList.toggle('touch', input.touch);
+  const memory = navigator.deviceMemory || 4;
+  const auto = input.touch ? 0 : (memory <= 2 ? 0 : 2);
+  // celular começa no modo leve; se o 3D travou (ou o app fechou) na última vez, desce mais um degrau
+  let level = Math.min(2, Number(get('resenha.gfx')) || 0);
+  if (get('resenha.boot')) level = Math.min(2, level + 1);
+  set('resenha.gfx', level); set('resenha.boot', '1');
+  addEventListener('pagehide', () => set('resenha.boot', ''));
+  let quality = level ? 0 : settings.quality >= 0 ? settings.quality : auto;
+  let lite = quality === 0;
+  if (level) settings.bots = 15;
+  window.__gfx = { level, lite };
+  setCheapMaterials(lite);
+
+  // no celular em pé o jogo inteiro é desenhado deitado
+  function layout() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const rot = settings.landscape && input.touch && vh > vw;
+    const w = rot ? vh : vw, h = rot ? vw : vh;
+    app.classList.toggle('rotated', rot);
+    app.classList.toggle('land', w > h);
+    app.classList.toggle('port', w <= h);
+    app.classList.toggle('short', h < 520);
+    app.classList.toggle('tiny', h < 345);
+    app.style.width = w + 'px';
+    app.style.height = h + 'px';
+    input.rotated = rot;
+    return { w, h };
+  }
+  layout();
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, alpha: true, stencil: true, powerPreference: lite ? 'default' : 'high-performance' });
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  let stage = 'carregando', healthyAt = 0;
+  canvas.addEventListener('webglcontextlost', (ev) => {
+    ev.preventDefault();
+    renderer.setAnimationLoop(null);
+    set('resenha.boot', '');
+    $('loading').classList.remove('hidden');
+    if (level < 2 && set('resenha.gfx', level + 1)) {
+      $('loadText').textContent = 'O 3D travou. Reabrindo mais leve…';
+      setTimeout(() => location.reload(), 1200);
+    } else $('loadText').textContent = `O 3D travou mesmo no modo mínimo. Me manda este print: ${stage} · ${gpu}`;
+  });
+  renderer.toneMapping = THREE.CustomToneMapping;
+  renderer.shadowMap.enabled = quality > 0;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  progress(0.02, 'Baixando os modelos…');
+  const [models, decals, aberta] = await Promise.all([Models.load('assets/models.json'), loadDecalImages('assets/decals/'), abreConta(data.perfil), loadHeart('assets/')]);
+  conta = aberta;
+  // as placas e o dirigível são pintados em canvas: espera a fonte, sem travar se ela não vier
+  await Promise.race([Promise.resolve(document.fonts?.load('40px "Lilita One"')).catch(() => {}), pause(2000)]);
+  const world = await buildWorld(models, quality, progress);
+  progress(0.97, 'Tirando a foto da galera…');
+  stage = 'fotos';
+  await pause(30);
+  const images = makeImages(renderer, models, decals);
+
+  const scene = new THREE.Scene();
+  scene.background = HORIZON;
+  scene.fog = new THREE.Fog(HORIZON, 100, 400);
+  scene.add(world.group);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.15, 2600);
+  const lights = makeLights(scene, quality);
+
+  const audio = new GameAudio();
+  audio.sound = settings.sound;
+  audio.load('claude', 'assets/sfx/claude.mp3');
+  audio.load('tomate', 'assets/sfx/tomate.mp3');
+  audio.load('choraxx', 'assets/sfx/choraxx.mp3');
+  audio.musicOn = settings.music;
+
+  const game = new Game({ scene, camera, lights, world, models, decals, audio, input, hud: null });
+  game.portraits = images.portraits;
+  game.icons = images.icons;
+  game.view = lite ? [140, 120, 100][level] : VIEW[quality];
+  const hud = new HUD(game);
+  game.hud = hud;
+  $('iCox').src = images.icons.coxinha;
+  $('iGua').src = images.icons.guarana;
+  $('iMar').src = images.icons.marmita;
+  $('iCho').src = images.icons.choco;
+
+  let state = 'lobby', paused = false, pausedAt = 0, scale = 1;
+  const size = { w: 1, h: 1 };
+  const persist = () => save('resenha.cfg', settings);
+  const lobby = new Lobby({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, onPlay: (cfg) => startMatch(cfg), onChange: persist });
+  // dentro do Claude, a sala ao vivo pode chegar depois: o lobby passa a ser online na hora
+  conta.chegando?.then((c) => { if (c) { conta = c; lobby.setConta(c); } });
+
+  // ---------- tamanho da tela ----------
+  function pixels() {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? [1, 0.8, 0.65][level] : PIXELS[quality]) * (lite ? scale : Math.min(1, scale)));
+    renderer.setSize(size.w, size.h, false);
+  }
+  function resize() {
+    // o teclado do apelido encolhe a tela: não vira o jogo no meio da digitação
+    if (document.activeElement?.matches?.('input[type="text"], input[type="password"]')) return;
+    Object.assign(size, layout());
+    camera.aspect = size.w / size.h;
+    camera.updateProjectionMatrix();
+    pixels();
+  }
+  addEventListener('resize', resize);
+  // teclado aberto com a tela girada: o painel vai para o lado que continua visível
+  const digita = (e) => e.target.matches?.('input[type="text"],input[type="password"]');
+  addEventListener('focusin', (e) => { if (digita(e)) app.classList.add('typing'); });
+  addEventListener('focusout', (e) => { if (digita(e)) { app.classList.remove('typing'); setTimeout(resize, 300); } });
+  new ResizeObserver(() => $('lobby').style.setProperty('--panel-h', $('jogo').offsetHeight + 'px')).observe($('jogo'));
+
+  async function fullscreen(landscape) {
+    const el = document.documentElement;
+    try {
+      if (!document.fullscreenElement) await (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
+      if (landscape) await screen.orientation?.lock?.('landscape');
+    } catch { /* o navegador não deixou: o jogo gira o desenho sozinho */ }
+  }
+
+  // ---------- partida ----------
+  async function startMatch(cfg) {
+    if (state === 'loading') { cfg.link?.close(); return; }
+    stage = 'partida'; set('resenha.boot', '1'); healthyAt = time + 10;
+    document.activeElement?.blur?.();
+    audio.unlock();
+    if (input.touch) fullscreen(settings.landscape);
+    else input.lock();
+    state = 'loading';
+    lobby.hide();
+    abandona();
+    closeMenu();
+    game.stop();
+    resize();
+    progress(0.9, 'Embarcando no dirigível…');
+    $('loading').classList.remove('hidden');
+    await pause(60);
+    try {
+      input.sens = settings.sens;
+      game.start(cfg);
+    } catch (e) {
+      console.error(e);
+      $('loadText').textContent = 'Algo deu errado ao começar: ' + e.message;
+      cfg.link?.close();
+      return;
+    }
+    $('loading').classList.add('hidden');
+    $('touch').classList.add('live');
+    input.enabled = true;
+    paused = false;
+    state = 'match';
+    canvas.focus({ preventScroll: true });
+  }
+
+  // saiu no meio de uma ranqueada: conta como a colocação daquele momento (com servidor, é ele quem decide)
+  function abandona() {
+    if (game.running && !game.result && !game.net && game.modo === 'ranqueada' && game.time > 20) conta.premia({ win: false, place: game.teams, total: game.totalTeams, kills: game.player.kills, modo: game.modo });
+  }
+
+  function goHome() {
+    abandona();
+    closeMenu();
+    game.stop();
+    conta.livre?.();
+    state = 'lobby';
+    input.enabled = false;
+    input.unlock();
+    input.reset();
+    $('touch').classList.remove('live');
+    document.body.classList.remove('flying');
+    try { screen.orientation?.unlock?.(); } catch { /* nada */ }
+    resize();
+    lobby.show();
+  }
+
+  game.onEnd = async (r) => {
+    $('premio').classList.add('hidden');
+    if (r.modo === 'treino') return;
+    const link = game.net?.link, p = await conta.premia(r, link);
+    if (state !== 'match') return;
+    // prêmio: R.P. da vitória e o caminho no ranque
+    const g = $('ganho');
+    g.classList.toggle('nada', !p.rp);
+    g.querySelector('b').textContent = p.rp ? `+${p.rp} R.P.` : '';
+    g.querySelector('span').textContent = p.rp ? 'para gastar em Personagens' : p.nao ? 'A conexão caiu: esta partida não contou' : 'R.P. só para quem vence. Bora de novo?';
+    const rk = $('ptRank'), ranked = r.modo === 'ranqueada' && !p.nao;
+    rk.classList.toggle('hidden', !ranked);
+    if (ranked) {
+      const n = nivelDe(p.pr), a = RANQUES[n], b = RANQUES[n + 1], subiu = n - nivelDe(p.antes);
+      const pct = (v) => (b ? Math.max(2, Math.min(100, ((v - a.min) / (b.min - a.min)) * 100)) : 100) + '%';
+      rk.style.setProperty('--tc', a.cor);
+      rk.querySelector('.emb').replaceWith(emblema(n));
+      rk.querySelector('p').textContent = (subiu > 0 ? `Subiu para ${a.nome}! ` : subiu < 0 ? `Caiu para ${a.nome}. ` : `${a.nome} · `) + `${p.dpr >= 0 ? '+' : ''}${p.dpr} pontos`;
+      const bar = rk.querySelector('.trilho i');
+      bar.style.width = pct(p.antes);
+      setTimeout(() => { bar.style.width = pct(p.pr); }, 250);
+      if (subiu > 0) audio.victory();
+    }
+    $('premio').classList.remove('hidden');
+  };
+
+  // ---------- menu de pausa e ajustes ----------
+  function openMenu() {
+    const inMatch = state === 'match';
+    $('pauseTitle').textContent = inMatch ? 'Pausado' : 'Ajustes';
+    $('bResume').textContent = inMatch ? 'VOLTAR PRO JOGO' : 'FECHAR';
+    $('bQuit').classList.toggle('hidden', !inMatch);
+    $('rotField').classList.toggle('hidden', !input.touch);
+    $('help').textContent = input.touch ? HELP_TOUCH : HELP_PC;
+    $('pause').classList.remove('hidden');
+    if (!inMatch) return;
+    paused = true; // online o jogo continua por trás do menu
+    if (game.net) $('pauseTitle').textContent = 'A partida continua!';
+    pausedAt = performance.now();
+    input.enabled = false;
+    input.reset();
+    hud.syncToggles();
+    input.unlock();
+    audio.wind(0);
+  }
+  function closeMenu() {
+    $('pause').classList.add('hidden');
+    if (state !== 'match' || !paused) return;
+    paused = false;
+    input.reset();
+    input.enabled = true;
+    if (!input.touch && !game.over) input.lock();
+  }
+  input.onLockLost = () => { if (state === 'match' && !paused && !game.over && !hud.mapOpen) openMenu(); };
+  addEventListener('keydown', (e) => {
+    if (paused && (e.code === 'KeyP' || e.code === 'Escape') && performance.now() - pausedAt > 300) closeMenu();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (state === 'match' && !paused && !game.over && !game.net) openMenu();
+      audio.ctx?.suspend();
+    } else audio.ctx?.resume();
+  });
+  addEventListener('pointerdown', () => audio.unlock(), true);
+
+  const click = (id, fn) => $(id).addEventListener('click', () => { audio.unlock(); audio.ui(); fn(); });
+  click('bSettings', openMenu);
+  click('bPause', openMenu);
+  click('bResume', closeMenu);
+  click('bQuit', goHome);
+  click('bFull', () => fullscreen(false));
+  click('bAgain', () => { goHome(); lobby.play(); });
+  click('bHome', goHome);
+  click('bWatch', () => {
+    $('end').classList.add('hidden');
+    hud.toast(input.touch ? 'Assistindo: PULAR troca de jogador' : 'Assistindo: Espaço troca de jogador', '#ffd23f');
+    canvas.focus({ preventScroll: true });
+  });
+  $('bJumpOut').addEventListener('click', () => input.press('jump'));
+  if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) $('bFull').classList.add('hidden');
+
+  const bind = (id, key, event, read) => {
+    const el = $(id);
+    if (el.type === 'checkbox') el.checked = !!settings[key];
+    else el.value = String(settings[key]);
+    el.addEventListener(event, () => { settings[key] = read(el); persist(); apply(key); });
+  };
+  function apply(key) {
+    input.sens = settings.sens;
+    audio.sound = settings.sound;
+    audio.musicOn = settings.music;
+    if (key === 'music' && settings.music && state === 'lobby') lobby.startMusic();
+    if (key === 'landscape') resize();
+    if (key === 'quality') {
+      quality = settings.quality >= 0 ? settings.quality : auto;
+      lite = quality === 0;
+      scale = 1;
+      game.view = lite ? [140, 120, 100][level] : VIEW[quality];
+      renderer.shadowMap.enabled = quality > 0;
+      lights.sun.castShadow = quality > 0;
+      scene.traverse((o) => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; });
+      resize();
+    }
+  }
+  bind('sens', 'sens', 'input', (el) => Number(el.value));
+  bind('sound', 'sound', 'change', (el) => el.checked);
+  bind('music', 'music', 'change', (el) => el.checked);
+  bind('quality', 'quality', 'change', (el) => Number(el.value));
+  bind('landscape', 'landscape', 'change', (el) => el.checked);
+
+  // ---------- laço principal ----------
+  let last = performance.now(), time = 0, frames = 0, span = 0, resample = false, ceiling = Math.min(1.7, window.devicePixelRatio || 1);
+  function frame(now) {
+    const raw = Math.max(0, (now - last) / 1000);
+    last = now;
+    const dt = Math.min(0.05, raw);
+    time += dt;
+    if (state === 'lobby') lobby.update(dt, size);
+    else if (state === 'match') {
+      if (input.take('pause') && !paused) openMenu();
+      if (input.take('map') && !paused) hud.toggleMap();
+      if (!paused || game.net) game.update(dt);
+    } else return;
+    if (resample) { resample = false; pixels(); }
+    world.update(time, dt, camera, game.view, scene.fog);
+    renderer.render(scene, camera);
+    if (healthyAt && time > healthyAt) { healthyAt = 0; set('resenha.boot', ''); }
+
+    // resolução dinâmica: alivia a placa de vídeo quando a taxa de quadros cai
+    if (raw < 0.5) { span += raw; frames++; }
+    if (span > 2) {
+      const fps = frames / span;
+      span = frames = 0;
+      // sobrando desempenho, o celular ganha nitidez aos poucos; se pesar, volta e não insiste
+      const top = lite && level === 0 && state === 'match' ? ceiling : Math.min(1, ceiling);
+      if (fps < 40 && scale > 0.65) { if (scale > 1) ceiling = Math.max(1, scale - 0.15); scale = Math.max(0.65, scale - (scale > 1 ? 0.2 : 0.1)); resample = true; }
+      else if (fps > 54 && scale < top) { scale = Math.min(top, scale + 0.12); resample = true; }
+    }
+  }
+
+  resize();
+  lobby.show();
+  // manda a ilha para a placa de vídeo aos poucos, sem um primeiro quadro gigante
+  stage = 'montando a ilha';
+  const parts = world.group.children.filter((o) => o.visible);
+  for (const o of parts) o.visible = false;
+  lobby.update(0.016, size);
+  for (let i = 0; i < parts.length; i += 6) {
+    for (const o of parts.slice(i, i + 6)) o.visible = true;
+    renderer.render(scene, camera);
+    await pause(16);
+  }
+  if (gl.isContextLost()) return;
+  stage = 'lobby';
+  healthyAt = 5;
+  renderer.setAnimationLoop(frame);
+  progress(1, 'Bora!');
+  await pause(120);
+  $('loading').classList.add('hidden');
+  window.__dbg = { game, lobby, hud, input, camera, renderer, scene, world, startMatch, goHome, get state() { return state; } };
+  window.__ready = true;
+}
+
+const run = (data) => boot(data).catch((e) => {
+  console.error(e);
+  $('loading').classList.remove('hidden');
+  $('loadText').textContent = /webgl|context/i.test(e.message)
+    ? 'O navegador bloqueou o 3D depois da trava. Reinicie o celular e abra de novo. (' + e.message + ')'
+    : 'Não deu para abrir o jogo: ' + e.message;
+});
+if (window.claude?.hot?.ready) window.claude.hot.ready(run);
+else run(window.claude?.hot?.data ?? {});

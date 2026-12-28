@@ -1,0 +1,362 @@
+// Lobby: personagem 3D na vila, escolha de skin e opções. Também gera retratos e ícones.
+import * as THREE from 'three';
+import { createCharacter, SKINS } from './characters.js';
+import { Animator } from './animator.js';
+import { Effects } from './effects.js';
+import { itemGeometry } from './weapons.js';
+import { propMaterial } from './assets.js';
+import { followShadow } from './environment.js';
+import { makeDog, animateDog } from './pets.js';
+import { WEAPONS } from './config.js';
+import { Telas, emblema } from './telas.js';
+import { ranqueDe, nivelDe, RANQUES } from './regras.js';
+
+const $ = (id) => document.getElementById(id);
+const EMOTES = ['aceno', 'passinho', 'pose', 'samba', 'dab', 'vitoria'];
+
+// retratos das skins e ícones das armas, desenhados num renderizador temporário
+// usa o mesmo renderizador do jogo: muitos celulares recusam um segundo contexto WebGL
+export function makeImages(R, models, decals) {
+  const out = { portraits: {}, icons: {} };
+  R.setPixelRatio(1);
+  R.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xcbb39a, 2.1));
+  const sun = new THREE.DirectionalLight(0xfff2e0, 1.9);
+  sun.position.set(2, 3, 4);
+  scene.add(sun);
+
+  R.setSize(220, 220, false);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+  cam.position.set(0.3, 1.58, 2.15);
+  cam.lookAt(0, 1.43, 0);
+  for (const s of SKINS) {
+    const c = createCharacter(s.id, decals, { quality: window.__gfx?.lite ? 0.7 : 1, lod: false });
+    const anim = new Animator(c);
+    anim.update(0.4, { mode: 'ground', speed: 0, dirX: 0, dirZ: 1, onGround: true, vy: 0 });
+    scene.add(c.group);
+    const k = c.group.scale.y; // o menino é menor: a câmera acompanha
+    const big = s.id === 'choraxx'; // o coração é largo: foto de mais longe
+    cam.position.set(0.3 * k, 1.58 * k, 2.15 * k * (big ? 1.32 : 1));
+    cam.lookAt(0, (big ? 1.27 : 1.43) * k, 0);
+    R.render(scene, cam);
+    out.portraits[s.id] = R.domElement.toDataURL('image/png');
+    scene.remove(c.group);
+    c.skeleton.dispose();
+  }
+
+  R.setSize(192, 96, false);
+  const ortho = new THREE.OrthographicCamera(-0.52, 0.52, 0.26, -0.26, 0.1, 10);
+  for (const type of Object.keys(WEAPONS)) {
+    const mesh = new THREE.Mesh(models.geometry(type), propMaterial());
+    const box = new THREE.Box3().setFromObject(mesh);
+    const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    const span = Math.max(size.z, size.y * 2) * 1.06;
+    ortho.left = -span / 2; ortho.right = span / 2; ortho.top = span / 4; ortho.bottom = -span / 4;
+    ortho.updateProjectionMatrix();
+    ortho.position.set(-3, c.y, c.z);
+    ortho.lookAt(0, c.y, c.z);
+    scene.add(mesh);
+    R.render(scene, ortho);
+    out.icons[type] = R.domElement.toDataURL('image/png');
+    scene.remove(mesh);
+  }
+  R.setSize(96, 96, false);
+  const icam = new THREE.PerspectiveCamera(32, 1, 0.1, 10);
+  for (const item of ['coxinha', 'guarana', 'choco', 'marmita']) {
+    const mesh = new THREE.Mesh(itemGeometry(models, 'item', item), propMaterial());
+    const box = new THREE.Box3().setFromObject(mesh);
+    const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+    icam.position.set(c.x + r * 1.4, c.y + r * 2, c.z + r * 3.2);
+    icam.lookAt(c);
+    scene.add(mesh);
+    R.render(scene, icam);
+    out.icons[item] = R.domElement.toDataURL('image/png');
+    scene.remove(mesh);
+  }
+  R.setClearColor(0x000000, 1);
+  return out;
+}
+
+const MODOS = {
+  casual: 'Vença e ganhe R.P. para comprar personagens',
+  ranqueada: 'Suba de Bronze até Resenhudo',
+  treino: 'Só bots, todos os personagens liberados, sem prêmio',
+};
+
+export class Lobby {
+  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, onPlay, onChange }) {
+    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, onPlay, onChange });
+    this.spot = new THREE.Vector3(-15, 0, 25.5);
+    this.spot.y = world.colliders.supportY(this.spot.x, this.spot.z, 0.2, 60, 0.5, world.terrain.heightAt(this.spot.x, this.spot.z));
+    this.t = 0;
+    this.spin = 0;
+    this.off = 0.03;
+    this.chars = new Map();
+    this.active = false;
+    this.mate = null;
+    this.dogs = [['petAdm', 'adm', -0.78], ['petOrelha', 'orelha', 0.82]].map(([key, kind, dx]) => ({ key, dx, mesh: makeDog(kind) }));
+    this.telas = new Telas(this);
+    this.setConta(conta);
+    this.bindUI();
+  }
+
+  setConta(conta) {
+    this.conta = conta;
+    conta.on('muda', () => this.paint());
+    conta.on('amigos', () => { this.paint(); this.telas.refaz('amigos', 'top'); });
+    conta.on('erro', (x) => this.recado(x));
+    conta.on('fila', (f) => this.fila(f));
+    conta.on('convite', (c) => this.convite(c));
+    conta.on('partida', (cfg) => { if (this.active) this.onPlay(cfg); else cfg.link?.close(); });
+    if (this.ready) { this.view(conta.perfil.skin, false); this.paint(); this.telas.refaz(); }
+  }
+
+  bindUI() {
+    const s = this.settings;
+    const tap = (fn) => (e) => { this.audio.unlock(); this.audio.ui(); fn(e); };
+    document.querySelectorAll('#lobby [data-tela]').forEach((b) => b.addEventListener('click', tap(() => this.telas.abre(this.telas.aberta === b.dataset.tela ? null : b.dataset.tela))));
+    $('bFecha').addEventListener('click', tap(() => this.telas.abre(null)));
+    const seg = (id, attr, read, write) => {
+      const wrap = $(id), paint = () => wrap.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[attr] === read())));
+      wrap.querySelectorAll('button').forEach((b) => b.addEventListener('click', tap(() => { write(b.dataset[attr]); paint(); this.onChange(); this.paint(); })));
+      paint();
+    };
+    seg('diff', 'd', () => s.difficulty, (v) => { s.difficulty = v; });
+    seg('modos', 'modo', () => s.modo, (v) => { s.modo = v; });
+    seg('times', 'duo', () => (s.duo ? '1' : '0'), (v) => { s.duo = v === '1'; });
+    $('dupla').addEventListener('click', tap(() => (this.conta.grupo ? this.conta.sairGrupo() : this.telas.abre('amigos'))));
+    $('play').addEventListener('click', tap(() => { if (this.active) this.play(); }));
+    $('bCancela').addEventListener('click', tap(() => this.conta.cancela()));
+    const view = $('lobbyView');
+    let drag = null;
+    view.addEventListener('pointerdown', (e) => {
+      this.audio.unlock();
+      this.startMusic();
+      drag = { x: e.clientX, y: e.clientY, spin: this.spin, moved: false };
+      try { view.setPointerCapture(e.pointerId); } catch { /* ok */ }
+    });
+    view.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const rot = $('app').classList.contains('rotated');
+      const dx = rot ? e.clientY - drag.y : e.clientX - drag.x;
+      if (Math.abs(dx) > 4) drag.moved = true;
+      this.spin = drag.spin + dx * 0.012;
+    });
+    view.addEventListener('pointerup', () => {
+      if (drag && !drag.moved) { if (this.telas.aberta && this.telas.aberta !== 'loja') this.telas.abre(null); else this.cheer(); }
+      drag = null;
+    });
+    addEventListener('pointerdown', () => { if (this.active) { this.audio.unlock(); this.startMusic(); } }, { once: false });
+    this.ready = true;
+    this.view(this.conta.perfil.skin, false);
+    this.paint();
+  }
+
+  // bits dos pets ligados: 1 = dog do ADM, 2 = Orelha
+  get pets() { return (this.settings.petAdm !== false ? 1 : 0) | (this.settings.petOrelha !== false ? 2 : 0); }
+
+  async play(skin = null) {
+    const s = this.settings, c = this.conta;
+    if (this.waiting) return;
+    if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', duo: s.duo, pets: this.pets, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
+    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, duo: s.duo, pets: this.pets, bots: Math.min(23, s.bots) }));
+    if (s.duo && c.grupo && !c.grupo.sou) return this.recado('Quem convidou é que começa a partida');
+    this.waiting = true;
+    this.telas.abre(null);
+    this.fila({ n: 1, s: null });
+    $('fila').classList.remove('hidden');
+    const cfg = await c.procura({ modo: s.modo, duo: s.duo, pets: this.pets });
+    this.waiting = false;
+    $('fila').classList.add('hidden');
+    if (!cfg) return;
+    if (this.active) this.onPlay(cfg); else cfg.link?.close();
+  }
+  // no duo, quem foi convidado também vê a fila que o parceiro abriu
+  fila(f) {
+    if (!f) { if (!this.waiting) $('fila').classList.add('hidden'); return; }
+    if (!this.waiting && this.conta.grupo && this.active) $('fila').classList.remove('hidden');
+    const { n, s } = f, r = $('fila').querySelector('.relogio');
+    if (s != null) this.filaMax = Math.max(this.filaMax || 1, s); else this.filaMax = 1;
+    r.firstElementChild.textContent = s ?? '…';
+    r.style.setProperty('--p', s == null ? '0%' : Math.round((1 - s / this.filaMax) * 100) + '%');
+    $('fila').querySelector('p').textContent = n > 1 ? `${n} jogadores na fila · bots completam a ilha` : 'Você está na fila · bots completam a ilha';
+  }
+  convite(c) {
+    const e = $('convite');
+    e.querySelector('span').textContent = `${c.n} te chamou pra dupla`;
+    e.classList.remove('hidden');
+    const [sim, nao] = e.querySelectorAll('button'), fim = () => e.classList.add('hidden');
+    sim.onclick = () => { fim(); this.settings.duo = true; this.onChange(); document.querySelectorAll('#times button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.duo === '1'))); this.conta.aceitaConvite(c); this.paint(); };
+    nao.onclick = fim;
+    clearTimeout(this.conviteT);
+    this.conviteT = setTimeout(fim, 20000);
+    if (this.active) this.audio.pickup();
+  }
+  recado(x) {
+    const e = $('recado');
+    e.textContent = x;
+    e.classList.remove('hidden');
+    clearTimeout(this.recadoT);
+    this.recadoT = setTimeout(() => e.classList.add('hidden'), 3200);
+  }
+
+  startMusic() {
+    if (this.active && this.audio.sound && this.audio.musicOn && !this.audio.timer) {
+      // o contexto de áudio pode levar um instante para acordar
+      setTimeout(() => { if (this.active && !this.audio.timer) this.audio.music(true); }, 60);
+    }
+  }
+
+  // tudo que depende do perfil: nick, R.P., ranque, dupla e botão de jogar
+  paint() {
+    if (!this.ready) return;
+    const c = this.conta, p = c.perfil, s = this.settings, r = ranqueDe(p.pr), n = nivelDe(p.pr), next = RANQUES[n + 1];
+    $('pFace').src = this.portraits[p.skin];
+    $('bPerfil').style.setProperty('--tc', r.cor);
+    $('bPerfil').style.setProperty('--pc', SKINS.find((k) => k.id === p.skin).ui);
+    $('pNick').textContent = p.nick || 'Escolha seu nick';
+    $('pTier').replaceChildren(emblema(n), document.createTextNode(`${r.nome} · ${p.pr}${next ? '/' + next.min : ''}`));
+    $('pRp').textContent = p.rp.toLocaleString('pt-BR');
+    const ped = c.pedidos.length;
+    $('nAmigos').textContent = ped;
+    $('nAmigos').classList.toggle('hidden', !ped);
+    $('treino').classList.toggle('hidden', s.modo !== 'treino');
+    $('modoTxt').textContent = MODOS[s.modo];
+    const d = $('dupla'), mate = c.grupo?.membros.find((m) => !m.eu);
+    d.classList.toggle('hidden', !s.duo || s.modo === 'treino' || !c.online);
+    d.classList.toggle('ok', !!mate);
+    d.querySelector('img').style.visibility = mate ? '' : 'hidden';
+    if (mate) d.querySelector('img').src = this.portraits[mate.s] || '';
+    d.querySelector('span').textContent = mate ? `${mate.n} · toque para desfazer a dupla` : 'Chamar um amigo pra dupla (sem ele, vai um parceiro da fila ou bot)';
+    $('rede').className = c.online ? 'on' : '';
+    $('rede').textContent = c.tipo === 'servidor' ? 'Online: contra jogadores de verdade' : c.tipo === 'sala' ? 'Sala ao vivo do Claude ligada' : 'Offline: partidas contra bots';
+    this.setMate(mate?.s || null);
+    this.telas.refaz('loja', 'ranque', 'conta');
+  }
+
+  character(id) {
+    let c = this.chars.get(id);
+    if (!c) {
+      const char = createCharacter(id, this.decals, { quality: window.__gfx?.lite ? 0.7 : 1, lod: false });
+      c = { char, anim: new Animator(char) };
+      this.chars.set(id, c);
+    }
+    return c;
+  }
+
+  // mostra um personagem no palco (comprado ou não)
+  view(id, fx) {
+    const skin = SKINS.find((k) => k.id === id);
+    this.shown = id;
+    $('skinName').textContent = skin.name;
+    $('skinTag').textContent = skin.tag;
+    $('who').style.setProperty('--c', skin.ui);
+    if (this.current) this.scene.remove(this.current.char.group);
+    this.current = this.character(id);
+    if (this.active) this.scene.add(this.current.char.group);
+    this.spin = 0;
+    this.emoteT = 0;
+    this.emoteI = SKINS.indexOf(skin);
+    if (!fx) return;
+    this.audio.unlock();
+    this.audio.pickup();
+    this.effects?.confetti(this.spot, 50);
+    this.cheer();
+  }
+
+  // parceiro da dupla aparece do lado
+  setMate(id) {
+    if (this.mateId === id) return;
+    this.mateId = id;
+    if (this.mate) { this.scene.remove(this.mate.char.group); this.mate.char.skeleton.dispose(); }
+    this.mate = null;
+    if (!id || !SKINS.some((k) => k.id === id)) return;
+    const char = createCharacter(id, this.decals, { quality: window.__gfx?.lite ? 0.6 : 1, lod: false });
+    this.mate = { char, anim: new Animator(char) };
+    if (this.active) this.scene.add(char.group);
+  }
+
+  placeDogs() {
+    for (const d of this.dogs) {
+      this.scene.remove(d.mesh);
+      if (!this.active || this.settings[d.key] === false) continue;
+      d.mesh.position.set(this.spot.x + d.dx, this.spot.y, this.spot.z + 0.25);
+      d.mesh.rotation.y = -d.dx * 0.35;
+      this.scene.add(d.mesh);
+    }
+  }
+
+  cheer() {
+    this.emoteI = (this.emoteI + 1) % EMOTES.length;
+    this.emoteT = 4.2;
+  }
+
+  show() {
+    this.active = true;
+    $('lobby').classList.remove('hidden');
+    this.effects = new Effects(this.scene, this.world.terrain);
+    this.view(this.conta.perfil.skin, false);
+    if (this.mate) this.scene.add(this.mate.char.group);
+    this.placeDogs();
+    this.paint();
+    this.t = 0;
+    this.cheer();
+    this.startMusic();
+  }
+
+  hide() {
+    this.active = false;
+    this.telas.abre(null);
+    $('lobby').classList.add('hidden');
+    $('fila').classList.add('hidden');
+    $('pause').classList.add('hidden');
+    if (this.effects) { this.effects.dispose(); this.effects = null; }
+    this.scene.remove(this.current.char.group);
+    if (this.mate) this.scene.remove(this.mate.char.group);
+    this.placeDogs();
+    this.audio.music(false);
+    this.camera.clearViewOffset();
+  }
+
+  update(dt, size) {
+    this.t += dt;
+    const { current, spot, camera } = this;
+    for (const d of this.dogs) animateDog(d.mesh, this.t + d.dx, 0);
+    const g = current.char.group;
+    g.position.copy(spot);
+    g.rotation.y = this.spin;
+    const emote = this.emoteT > 0 ? EMOTES[this.emoteI] : null;
+    this.emoteT -= dt;
+    if (this.emoteT < -5) this.cheer();
+    const idle = { mode: 'ground', speed: 0, dirX: 0, dirZ: 1, onGround: true, vy: 0, crouching: false, weapon: null, aiming: false, aimPitch: 0, reload: null };
+    current.anim.update(dt, { ...idle, emote, emoteTime: 4.2 - Math.max(0, this.emoteT) });
+    if (this.mate) {
+      this.mate.char.group.position.set(spot.x + 1.15, spot.y, spot.z - 0.55);
+      this.mate.char.group.rotation.y = -0.18;
+      this.mate.anim.update(dt, { ...idle, emote: null, emoteTime: 0 });
+    }
+
+    const portrait = size.w < size.h, sheet = this.telas.aberta;
+    camera.fov = portrait ? 40 : 36;
+    camera.aspect = size.w / size.h;
+    const sway = Math.sin(this.t * 0.22) * 0.16;
+    let d = this.mate ? 4.7 : 4.1, up = 0;
+    if (portrait) {
+      // o boneco fica entre o título e o nome, sem se esconder atrás dos botões
+      const top = 104, bottom = sheet ? size.h * 0.34 - 8 : size.h - $('jogo').offsetHeight - 140;
+      const pixels = Math.max(130, bottom - top);
+      d = Math.min(12, Math.max(4.6, (2.05 * size.h) / pixels / (2 * Math.tan((camera.fov * Math.PI) / 360))));
+      up = size.h / 2 - (top + bottom) / 2;
+    }
+    // com uma folha aberta, o personagem desliza para o lado que sobra
+    const want = portrait ? 0 : sheet ? 0.32 : 0.07;
+    this.off += (want - this.off) * Math.min(1, dt * 7);
+    $('who').style.left = portrait ? '' : `${Math.round((0.5 - this.off) * 100 - 21)}%`;
+    camera.position.set(spot.x + Math.sin(sway) * d, spot.y + 0.98 + d * 0.15 + Math.sin(this.t * 0.4) * 0.04, spot.z + Math.cos(sway) * d);
+    camera.lookAt(spot.x + (this.mate ? 0.35 : 0), spot.y + 0.98, spot.z);
+    camera.setViewOffset(size.w, size.h, portrait ? 0 : size.w * this.off, up, size.w, size.h);
+    this.effects.update(dt);
+    followShadow(this.lights, spot.x, spot.y, spot.z);
+  }
+}

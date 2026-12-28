@@ -1,0 +1,390 @@
+// Contas, amigos, dupla, fila e prêmios. Uma única "mesa" para o site inteiro, com banco próprio.
+import { DurableObject } from 'cloudflare:workers';
+import { PRECOS, INICIAL, VAGAS, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
+
+const DIA = 86400e3, ANO = 365 * DIA;
+const json = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const sorte = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+const chaveDe = (n) => n.normalize('NFKC').toLowerCase();
+const biscoito = (req, nome) => (req.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(nome + '='))?.slice(nome.length + 1);
+
+const LOGINS = {
+  google: { id: 'GOOGLE_ID', chave: 'GOOGLE_CHAVE', vai: 'https://accounts.google.com/o/oauth2/v2/auth', troca: 'https://oauth2.googleapis.com/token', quem: 'https://openidconnect.googleapis.com/v1/userinfo', escopo: 'openid profile', sub: (u) => u.sub, nome: (u) => u.given_name || u.name },
+  epic: { id: 'EPIC_ID', chave: 'EPIC_CHAVE', vai: 'https://www.epicgames.com/id/authorize', troca: 'https://api.epicgames.dev/epic/oauth/v2/token', quem: 'https://api.epicgames.dev/epic/oauth/v2/userInfo', escopo: 'basic_profile', basica: true, sub: (u) => u.sub, nome: (u) => u.preferred_username },
+  discord: { id: 'DISCORD_ID', chave: 'DISCORD_CHAVE', vai: 'https://discord.com/oauth2/authorize', troca: 'https://discord.com/api/oauth2/token', quem: 'https://discord.com/api/users/@me', escopo: 'identify', sub: (u) => u.id, nome: (u) => u.global_name || u.username },
+};
+
+export class Hub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS jogadores (id TEXT PRIMARY KEY, nick TEXT NOT NULL, chave TEXT NOT NULL UNIQUE, senha TEXT, rp INTEGER DEFAULT 0, total INTEGER DEFAULT 0, pr INTEGER DEFAULT 0,
+        skins TEXT NOT NULL, skin TEXT NOT NULL, partidas INTEGER DEFAULT 0, vitorias INTEGER DEFAULT 0, abates INTEGER DEFAULT 0, melhor INTEGER DEFAULT 0, criado INTEGER, visto INTEGER);
+      CREATE INDEX IF NOT EXISTS por_total ON jogadores (total DESC);
+      CREATE INDEX IF NOT EXISTS por_pr ON jogadores (pr DESC);
+      CREATE TABLE IF NOT EXISTS sessoes (hash TEXT PRIMARY KEY, jogador TEXT NOT NULL, vence INTEGER);
+      CREATE TABLE IF NOT EXISTS logins (tipo TEXT, sub TEXT, jogador TEXT NOT NULL, PRIMARY KEY (tipo, sub));
+      CREATE INDEX IF NOT EXISTS login_de ON logins (jogador);
+      CREATE TABLE IF NOT EXISTS amigos (a TEXT, b TEXT, ok INTEGER, PRIMARY KEY (a, b));
+      CREATE INDEX IF NOT EXISTS pedido_para ON amigos (b, ok);
+      CREATE TABLE IF NOT EXISTS estados (estado TEXT PRIMARY KEY, dados TEXT, vence INTEGER);
+    `);
+    this.fila = new Map();
+    this.tentativas = new Map();
+    this.faxina = 0;
+  }
+
+  um(q, ...p) { return this.sql.exec(q, ...p).toArray()[0] || null; }
+  jogador(id) { return this.um('SELECT * FROM jogadores WHERE id = ?', id); }
+  perfil(j) { return { nick: j.nick, rp: j.rp, total: j.total, pr: j.pr, skins: JSON.parse(j.skins), skin: j.skin, partidas: j.partidas, vitorias: j.vitorias, abates: j.abates, melhor: j.melhor }; }
+  ficha(j) {
+    const lig = this.sql.exec('SELECT tipo FROM logins WHERE jogador = ?', j.id).toArray().map((x) => x.tipo);
+    return { id: j.id, convidado: !j.senha && !lig.length, ligados: j.senha ? ['senha', ...lig] : lig, perfil: this.perfil(j) };
+  }
+  // trava simples contra tentativa em massa
+  folga(chave, max, janela = 600e3) {
+    const t = Date.now(), l = (this.tentativas.get(chave) || []).filter((x) => t - x < janela);
+    l.push(t); this.tentativas.set(chave, l);
+    if (this.tentativas.size > 5000) this.tentativas.clear();
+    return l.length <= max;
+  }
+
+  // ---------- sessão ----------
+  async quem(req) {
+    const s = biscoito(req, 'sid');
+    if (!s || s.length !== 64) return null;
+    const r = this.um('SELECT jogador, vence FROM sessoes WHERE hash = ?', await sha(s));
+    if (!r || r.vence < Date.now()) return null;
+    return this.jogador(r.jogador);
+  }
+  async abreSessao(req, id) {
+    const s = sorte(32), antigo = biscoito(req, 'sid');
+    if (antigo) this.sql.exec('DELETE FROM sessoes WHERE hash = ?', await sha(antigo));
+    this.sql.exec('INSERT INTO sessoes (hash, jogador, vence) VALUES (?, ?, ?)', await sha(s), id, Date.now() + ANO);
+    return { 'set-cookie': `sid=${s}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${new URL(req.url).protocol === 'https:' ? '; Secure' : ''}` };
+  }
+  novo(nick) {
+    const id = sorte(8), agora = Date.now();
+    let n = limpaNick(nick), i = 0;
+    while (!n || this.um('SELECT 1 AS x FROM jogadores WHERE chave = ?', chaveDe(n))) { n = (limpaNick(nick).slice(0, 9) || 'Convidado') + ((Math.random() * (i++ > 20 ? 1e5 : 1e4)) | 0); }
+    this.sql.exec('INSERT INTO jogadores (id, nick, chave, skins, skin, criado, visto) VALUES (?, ?, ?, ?, ?, ?, ?)', id, n, chaveDe(n), JSON.stringify([INICIAL]), INICIAL, agora, agora);
+    return this.jogador(id);
+  }
+  async cripto(senha, sal) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(sal), iterations: 100000 }, k, 256));
+  }
+  logins() { return Object.entries(LOGINS).filter(([, l]) => this.env[l.id] && this.env[l.chave]).map(([k]) => k); }
+
+  // ---------- pedidos comuns ----------
+  async fetch(req) {
+    const url = new URL(req.url), rota = url.pathname;
+    try {
+      if (rota === '/ws/lobby') return await this.entraLobby(req);
+      if (rota.startsWith('/api/login/')) return await this.login(req, url, rota.slice(11));
+      if (rota.startsWith('/api/volta/')) return await this.volta(req, url, rota.slice(11));
+      if (rota === '/api/eu') return await this.eu(req);
+      const j = await this.quem(req);
+      if (!j) return json({ erro: 'Abra o jogo de novo para entrar' });
+      if (rota === '/api/top') return json({ lista: this.top(url.searchParams.get('ordem') === 'pr' ? 'pr' : 'total', j) });
+      if (req.method !== 'POST') return json({ erro: 'Pedido desconhecido' });
+      if (Number(req.headers.get('content-length') || 0) > 2000) return json({ erro: 'Pedido grande demais' });
+      const c = await req.json().catch(() => ({})), ip = req.headers.get('cf-connecting-ip') || 'local';
+      if (rota === '/api/nick') return json(this.nick(j, c.nick));
+      if (rota === '/api/comprar') return json(this.compra(j, c.skin));
+      if (rota === '/api/usar') return json(this.usa(j, c.skin));
+      if (rota === '/api/conta') return await this.conta(req, j, c, ip);
+      if (rota === '/api/entrar') return await this.entrar(req, j, c, ip);
+      if (rota === '/api/sair') { const n = this.novo(''); return json(this.ficha(n), await this.abreSessao(req, n.id)); }
+      if (rota === '/api/apagar') {
+        for (const w of this.ctx.getWebSockets(j.id)) { try { w.close(4000, 'conta apagada'); } catch { /* já fechou */ } }
+        this.sql.exec('DELETE FROM amigos WHERE a = ? OR b = ?', j.id, j.id);
+        this.sql.exec('DELETE FROM logins WHERE jogador = ?', j.id);
+        this.sql.exec('DELETE FROM sessoes WHERE jogador = ?', j.id);
+        this.sql.exec('DELETE FROM jogadores WHERE id = ?', j.id);
+        const n = this.novo('');
+        return json(this.ficha(n), await this.abreSessao(req, n.id));
+      }
+      return json({ erro: 'Pedido desconhecido' });
+    } catch (e) {
+      console.error(rota, e?.stack || e);
+      return json({ erro: 'O servidor tropeçou. Tente de novo.' });
+    }
+  }
+
+  async eu(req) {
+    let j = await this.quem(req), h = {};
+    if (!j) { j = this.novo(''); h = await this.abreSessao(req, j.id); }
+    this.sql.exec('UPDATE jogadores SET visto = ? WHERE id = ?', Date.now(), j.id);
+    if (Date.now() - this.faxina > DIA) {
+      // convidado que nunca jogou e sumiu há um mês sai do banco
+      this.faxina = Date.now();
+      this.sql.exec('DELETE FROM jogadores WHERE senha IS NULL AND partidas = 0 AND visto < ? AND id NOT IN (SELECT jogador FROM logins)', Date.now() - 30 * DIA);
+      this.sql.exec('DELETE FROM sessoes WHERE vence < ? OR jogador NOT IN (SELECT id FROM jogadores)', Date.now());
+      this.sql.exec('DELETE FROM estados WHERE vence < ?', Date.now());
+    }
+    return json({ ...this.ficha(j), logins: this.logins() }, h);
+  }
+  nick(j, nick) {
+    const n = limpaNick(nick);
+    if (n.length < 2) return { erro: 'Nick muito curto' };
+    if (n === j.nick) return this.ficha(j);
+    const o = this.um('SELECT id FROM jogadores WHERE chave = ?', chaveDe(n));
+    if (o && o.id !== j.id) return { erro: 'Esse nick já tem dono' };
+    this.sql.exec('UPDATE jogadores SET nick = ?, chave = ? WHERE id = ?', n, chaveDe(n), j.id);
+    this.mudou(j.id);
+    return this.ficha(this.jogador(j.id));
+  }
+  compra(j, skin) {
+    const preco = PRECOS[skin], tem = JSON.parse(j.skins);
+    if (preco == null) return { erro: 'Personagem desconhecido' };
+    if (!tem.includes(skin)) {
+      if (j.rp < preco) return { erro: `Faltam ${preco - j.rp} R.P.` };
+      this.sql.exec('UPDATE jogadores SET rp = rp - ?, skins = ?, skin = ? WHERE id = ?', preco, JSON.stringify([...tem, skin]), skin, j.id);
+    } else this.sql.exec('UPDATE jogadores SET skin = ? WHERE id = ?', skin, j.id);
+    this.mudou(j.id);
+    return this.ficha(this.jogador(j.id));
+  }
+  usa(j, skin) {
+    if (!JSON.parse(j.skins).includes(skin)) return { erro: 'Você ainda não tem esse personagem' };
+    this.sql.exec('UPDATE jogadores SET skin = ? WHERE id = ?', skin, j.id);
+    this.mudou(j.id);
+    return this.ficha(this.jogador(j.id));
+  }
+  async conta(req, j, c, ip) {
+    const senha = String(c.senha || '');
+    if (senha.length < 6 || senha.length > 64) return json({ erro: 'A senha precisa de 6 a 64 letras ou números' });
+    if (!this.folga('cria' + ip, 12)) return json({ erro: 'Muitas tentativas. Espere uns minutos.' });
+    if (j.senha) return json({ erro: 'Você já está em uma conta' });
+    if (c.nick && limpaNick(c.nick) !== j.nick) { const r = this.nick(j, c.nick); if (r.erro) return json(r); }
+    const sal = sorte(16);
+    this.sql.exec('UPDATE jogadores SET senha = ? WHERE id = ?', sal + ':' + await this.cripto(senha, sal), j.id);
+    return json(this.ficha(this.jogador(j.id)), await this.abreSessao(req, j.id));
+  }
+  async entrar(req, j, c, ip) {
+    const n = chaveDe(limpaNick(c.nick)), senha = String(c.senha || '').slice(0, 64);
+    if (!this.folga('entra' + ip, 20) || !this.folga('nick' + n, 8)) return json({ erro: 'Muitas tentativas. Espere uns minutos.' });
+    const o = this.um('SELECT * FROM jogadores WHERE chave = ?', n), [sal, certo] = (o?.senha || sorte(16) + ':').split(':');
+    const veio = await this.cripto(senha, sal);
+    let dif = veio.length ^ certo.length; for (let i = 0; i < certo.length; i++) dif |= veio.charCodeAt(i) ^ certo.charCodeAt(i);
+    if (dif) return json({ erro: 'Nick ou senha não conferem' });
+    return json(this.ficha(o), await this.abreSessao(req, o.id));
+  }
+  top(por, eu) {
+    const t = Date.now(), k = (this.listas ||= {});
+    if (!k[por] || t - k[por].t > 8000) k[por] = { t, l: this.sql.exec(`SELECT id, nick, skin, total, pr, vitorias FROM jogadores WHERE ${por} > 0 ORDER BY ${por} DESC LIMIT 100`).toArray() };
+    const l = k[por].l.map((x, i) => ({ pos: i + 1, n: x.nick, s: x.skin, total: x.total, pr: x.pr, v: x.vitorias, ...(x.id === eu.id ? { eu: true } : {}) }));
+    if (!l.some((x) => x.eu)) l.push({ pos: eu[por] > 0 ? this.um(`SELECT COUNT(*) AS n FROM jogadores WHERE ${por} > ?`, eu[por]).n + 1 : '—', n: eu.nick, s: eu.skin, total: eu.total, pr: eu.pr, v: eu.vitorias, eu: true });
+    return l;
+  }
+
+  // ---------- Google, Epic Games e Discord ----------
+  async login(req, url, tipo) {
+    const l = LOGINS[tipo], id = l && this.env[l.id];
+    if (!id) return json({ erro: 'Esse login ainda não foi ligado' });
+    const j = await this.quem(req), estado = sorte(24);
+    this.sql.exec('INSERT INTO estados (estado, dados, vence) VALUES (?, ?, ?)', estado, JSON.stringify({ tipo, j: j?.id || null }), Date.now() + 600e3);
+    const vai = new URL(l.vai);
+    for (const [k, v] of Object.entries({ client_id: id, redirect_uri: `${url.origin}/api/volta/${tipo}`, response_type: 'code', scope: l.escopo, state: estado })) vai.searchParams.set(k, v);
+    return new Response(null, { status: 302, headers: { location: vai.href, 'set-cookie': `volta=${estado}; Path=/api/volta; HttpOnly; SameSite=Lax; Max-Age=600${url.protocol === 'https:' ? '; Secure' : ''}` } });
+  }
+  async volta(req, url, tipo) {
+    const l = LOGINS[tipo], estado = url.searchParams.get('state') || '', casa = (h = {}) => new Response(null, { status: 302, headers: { location: '/', ...h } });
+    const e = this.um('SELECT * FROM estados WHERE estado = ?', estado);
+    this.sql.exec('DELETE FROM estados WHERE estado = ?', estado);
+    if (!l || !e || e.vence < Date.now() || biscoito(req, 'volta') !== estado || JSON.parse(e.dados).tipo !== tipo || !url.searchParams.get('code')) return casa();
+    const id = this.env[l.id], chave = this.env[l.chave];
+    const corpo = new URLSearchParams({ grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: `${url.origin}/api/volta/${tipo}` });
+    if (!l.basica) { corpo.set('client_id', id); corpo.set('client_secret', chave); }
+    const r = await fetch(l.troca, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', ...(l.basica ? { authorization: 'Basic ' + btoa(`${id}:${chave}`) } : {}) }, body: corpo });
+    const t = await r.json().catch(() => ({}));
+    if (!t.access_token) { console.error('login', tipo, r.status, t.error || t.errorCode || ''); return casa(); }
+    const u = await (await fetch(l.quem, { headers: { authorization: 'Bearer ' + t.access_token } })).json().catch(() => ({})), sub = String(l.sub(u) || '');
+    if (!sub) return casa();
+    // já tem conta com esse login: entra nela; senão, liga na conta em que a pessoa está
+    let dono = this.um('SELECT jogador FROM logins WHERE tipo = ? AND sub = ?', tipo, sub)?.jogador;
+    if (!dono) {
+      const atual = JSON.parse(e.dados).j && this.jogador(JSON.parse(e.dados).j), j = atual || this.novo(l.nome(u));
+      if (atual && /^Convidado\d*$/.test(atual.nick) && l.nome(u)) this.nick(atual, l.nome(u));
+      dono = j.id;
+      this.sql.exec('INSERT INTO logins (tipo, sub, jogador) VALUES (?, ?, ?)', tipo, sub, dono);
+    }
+    return casa(await this.abreSessao(req, dono));
+  }
+
+  // ---------- lobby ao vivo ----------
+  async entraLobby(req) {
+    if (req.headers.get('upgrade') !== 'websocket') return json({ erro: 'Só conexão ao vivo' });
+    const j = await this.quem(req);
+    if (!j) return new Response('sem sessão', { status: 401 });
+    for (const w of this.ctx.getWebSockets(j.id)) { try { w.close(4000, 'outra aba'); } catch { /* já fechou */ } }
+    const { 0: cli, 1: ws } = new WebSocketPair();
+    this.ctx.acceptWebSocket(ws, [j.id]);
+    ws.serializeAttachment({ id: j.id, g: null, l: false, m: null, p: 3 });
+    this.mandaAmigos(j.id);
+    this.avisaAmigos(j.id);
+    return new Response(null, { status: 101, webSocket: cli });
+  }
+  sock(id) { return this.ctx.getWebSockets(id).find((w) => w.readyState === 1) || null; }
+  att(id) { return this.sock(id)?.deserializeAttachment() || null; }
+  poe(id, o) { const w = this.sock(id); if (w) w.serializeAttachment({ ...w.deserializeAttachment(), ...o }); }
+  manda(id, o) { try { this.sock(id)?.send(JSON.stringify(o)); } catch { /* caiu agora */ } }
+
+  amigosDe(id) {
+    const rows = this.sql.exec('SELECT j.id, j.nick, j.skin, j.pr FROM amigos a JOIN jogadores j ON j.id = a.b WHERE a.a = ? AND a.ok = 1', id).toArray();
+    return rows.map((x) => { const at = this.att(x.id); return { id: x.id, n: x.nick, s: x.skin, pr: x.pr, on: !!at, jogando: !!at?.m }; }).sort((a, b) => b.on - a.on || a.n.localeCompare(b.n));
+  }
+  mandaAmigos(id) {
+    if (!this.sock(id)) return;
+    const pedidos = this.sql.exec('SELECT j.id, j.nick, j.skin, j.pr FROM amigos a JOIN jogadores j ON j.id = a.a WHERE a.b = ? AND a.ok = 0', id).toArray().map((x) => ({ id: x.id, n: x.nick, s: x.skin, pr: x.pr, on: !!this.sock(x.id) }));
+    this.manda(id, { t: 'amigos', amigos: this.amigosDe(id), pedidos });
+  }
+  avisaAmigos(id) { for (const { b } of this.sql.exec('SELECT b FROM amigos WHERE a = ? AND ok = 1', id).toArray()) this.mandaAmigos(b); }
+  mudou(id) { this.avisaAmigos(id); const at = this.att(id); if (at?.g) this.mandaGrupo(at.g); }
+
+  // dupla: os dois guardam o mesmo código de grupo
+  grupo(g) { return this.ctx.getWebSockets().filter((w) => w.readyState === 1).map((w) => w.deserializeAttachment()).filter((a) => a?.g === g); }
+  mandaGrupo(g) {
+    const ms = this.grupo(g);
+    if (ms.length < 2) { for (const a of ms) { this.poe(a.id, { g: null, l: false }); this.manda(a.id, { t: 'grupo' }); } return; }
+    const membros = ms.map((a) => { const j = this.jogador(a.id); return { id: a.id, n: j.nick, s: j.skin }; }), lider = ms.find((a) => a.l)?.id || ms[0].id;
+    for (const a of ms) this.manda(a.id, { t: 'grupo', lider, membros });
+  }
+  larga(id) { const g = this.att(id)?.g; if (!g) return; this.poe(id, { g: null, l: false }); this.manda(id, { t: 'grupo' }); this.mandaGrupo(g); }
+
+  webSocketMessage(ws, msg) {
+    const at = ws.deserializeAttachment(), id = at?.id;
+    if (!id || typeof msg !== 'string' || msg.length > 600 || !this.folga('ws' + id, 120, 60e3)) return;
+    let m; try { m = JSON.parse(msg); } catch { return; }
+    const eu = this.jogador(id), aviso = (x) => this.manda(id, { t: 'aviso', x });
+    if (!eu) return;
+    const saoAmigos = (b) => !!this.um('SELECT 1 AS x FROM amigos WHERE a = ? AND b = ? AND ok = 1', id, b);
+    if (m.t === 'amigo') {
+      const o = this.um('SELECT id, nick FROM jogadores WHERE chave = ?', chaveDe(limpaNick(m.nick)));
+      if (!o) return aviso('Ninguém com esse nick');
+      if (o.id === id) return aviso('Esse é você');
+      if (saoAmigos(o.id)) return aviso('Vocês já são amigos');
+      if (this.um('SELECT 1 AS x FROM amigos WHERE a = ? AND b = ? AND ok = 0', o.id, id)) return this.aceita(id, o.id);
+      if (this.um('SELECT COUNT(*) AS n FROM amigos WHERE a = ?', id).n >= 200) return aviso('Lista de amigos cheia');
+      this.sql.exec('INSERT OR IGNORE INTO amigos (a, b, ok) VALUES (?, ?, 0)', id, o.id);
+      this.mandaAmigos(o.id);
+      return aviso(`Pedido enviado para ${o.nick}`);
+    }
+    if (m.t === 'aceita') return this.aceita(id, String(m.id));
+    if (m.t === 'remove') { const b = String(m.id); this.sql.exec('DELETE FROM amigos WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)', id, b, b, id); this.mandaAmigos(id); this.mandaAmigos(b); return; }
+    if (m.t === 'convida') {
+      const b = String(m.id), o = this.att(b);
+      if (!saoAmigos(b)) return aviso('Adicione como amigo primeiro');
+      if (!o) return aviso('Seu amigo saiu do jogo');
+      if (o.m) return aviso('Seu amigo está numa partida');
+      (this.convites ||= new Map()).set(id + b, Date.now());
+      return this.manda(b, { t: 'convite', de: { id, n: eu.nick } });
+    }
+    if (m.t === 'junta') {
+      const a = String(m.id), o = this.att(a), quando = this.convites?.get(a + id);
+      if (!o || !quando || Date.now() - quando > 120e3) return aviso('Esse convite venceu');
+      this.convites.delete(a + id);
+      this.saiFila(id); this.larga(id); this.saiFila(a); this.larga(a);
+      const g = sorte(6);
+      this.poe(a, { g, l: true }); this.poe(id, { g, l: false });
+      return this.mandaGrupo(g);
+    }
+    if (m.t === 'larga') { this.saiFila(id); return this.larga(id); }
+    if (m.t === 'fila') return this.entraFila(id, eu, m);
+    if (m.t === 'sai') return this.saiFila(id, true);
+  }
+  aceita(id, b) {
+    if (!this.um('SELECT 1 AS x FROM amigos WHERE a = ? AND b = ? AND ok = 0', b, id)) return;
+    this.sql.exec('INSERT OR REPLACE INTO amigos (a, b, ok) VALUES (?, ?, 1), (?, ?, 1)', id, b, b, id);
+    this.mandaAmigos(id); this.mandaAmigos(b);
+  }
+  webSocketClose(ws) { this.saiu(ws); }
+  webSocketError(ws) { this.saiu(ws); }
+  saiu(ws) {
+    const at = ws.deserializeAttachment();
+    if (!at?.id || this.sock(at.id)) return; // abriu de novo em outra conexão
+    this.saiFila(at.id);
+    if (at.g) this.mandaGrupo(at.g);
+    this.avisaAmigos(at.id);
+  }
+
+  // ---------- fila: junta quem chegar em poucos segundos e completa com bots ----------
+  entraFila(id, eu, m) {
+    const modo = m.modo === 'ranqueada' ? 'ranqueada' : 'casual', duo = !!m.duo, chave = modo + (duo ? 2 : 1), at = this.att(id);
+    this.saiFila(id);
+    this.poe(id, { p: m.pets & 3, m: null });
+    let ids = [id];
+    if (duo && at?.g) {
+      const g = this.grupo(at.g);
+      if (g.length === 2) { if (!at.l) return this.manda(id, { t: 'aviso', x: 'Quem convidou é que começa a partida' }); ids = [id, g.find((x) => x.id !== id).id]; }
+    } else if (at?.g) this.larga(id);
+    let f = this.fila.get(chave);
+    const agora = Date.now(), espera = Number(this.env.ESPERA || 11) * 1000;
+    if (!f) { f = { modo, duo, grupos: [], ini: agora, fim: agora + espera }; this.fila.set(chave, f); f.timer = setInterval(() => this.passo(chave), 1000); }
+    f.grupos.push(ids);
+    f.fim = Math.min(Math.max(f.fim, agora + Math.min(4000, espera)), f.ini + espera * 2); // chegou gente: segura mais um pouco
+    this.passo(chave);
+  }
+  saiFila(id, avisa) {
+    for (const [k, f] of this.fila) {
+      const i = f.grupos.findIndex((g) => g.includes(id));
+      if (i < 0) continue;
+      for (const x of f.grupos[i]) if (x !== id || avisa) this.manda(x, { t: 'saiu' });
+      f.grupos.splice(i, 1);
+      if (!f.grupos.length) { clearInterval(f.timer); this.fila.delete(k); }
+    }
+  }
+  passo(chave) {
+    const f = this.fila.get(chave);
+    if (!f) return;
+    const n = f.grupos.flat().length, s = Math.max(0, Math.ceil((f.fim - Date.now()) / 1000));
+    if (n >= VAGAS || s <= 0) return this.comeca(chave, f);
+    for (const id of f.grupos.flat()) this.manda(id, { t: 'fila', n, s });
+  }
+  async comeca(chave, f) {
+    clearInterval(f.timer);
+    this.fila.delete(chave);
+    const grupos = [], sobra = [];
+    let n = 0;
+    for (const g of f.grupos) {
+      const vivos = g.filter((id) => this.sock(id));
+      if (!vivos.length) continue;
+      if (n + vivos.length > VAGAS) { sobra.push(g); continue; }
+      n += vivos.length;
+      grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: j.nick, s: j.skin, p: this.att(id)?.p ?? 3, uid: id, pr: j.pr }; }));
+    }
+    if (!grupos.length) return;
+    const todos = grupos.flat(), media = todos.reduce((a, x) => a + x.pr, 0) / todos.length;
+    const id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { duo: f.duo, seed });
+    const diff = f.modo === 'ranqueada' ? DIFICULDADE_RANQUE[nivelDe(media)] : 'medio', bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
+    try {
+      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo: f.modo, duo: f.duo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
+    } catch (e) {
+      console.error('partida', e?.stack || e);
+      for (const x of todos) { this.manda(x.uid, { t: 'aviso', x: 'Não deu para abrir a partida. Tente de novo.' }); this.manda(x.uid, { t: 'saiu' }); }
+      return;
+    }
+    const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p }));
+    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, duo: f.duo, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
+    for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, duo: f.duo, pets: this.att(g[0])?.p }); }
+  }
+
+  // ---------- chamado pela partida ----------
+  // cada resultado: { uid, win, place, teams, kills, modo, vale }
+  async resultado(lista) {
+    return lista.map((r) => {
+      const j = this.jogador(r.uid);
+      if (!j) return { uid: r.uid, rp: 0, dpr: 0, antes: 0, pr: 0 };
+      const rp = r.vale ? premioRP(r) : 0, dpr = r.modo === 'ranqueada' && (r.vale || !r.win) ? pontosRanque({ ...r, pr: j.pr }) : 0;
+      this.sql.exec('UPDATE jogadores SET rp = rp + ?, total = total + ?, pr = MAX(0, pr + ?), partidas = partidas + 1, vitorias = vitorias + ?, abates = abates + ?, melhor = CASE WHEN melhor = 0 OR melhor > ? THEN ? ELSE melhor END, visto = ? WHERE id = ?',
+        rp, rp, dpr, r.win ? 1 : 0, Math.min(23, r.kills), r.place, r.place, Date.now(), r.uid);
+      const n = this.jogador(r.uid);
+      this.manda(r.uid, { t: 'perfil', d: this.ficha(n) });
+      return { uid: r.uid, rp, dpr, antes: j.pr, pr: n.pr };
+    });
+  }
+  async livre(uid, partida) { if (this.att(uid)?.m === partida) { this.poe(uid, { m: null }); this.avisaAmigos(uid); } }
+}

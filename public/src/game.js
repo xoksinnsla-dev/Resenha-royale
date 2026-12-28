@@ -1,0 +1,363 @@
+// Uma partida: monta os participantes e faz o mundo andar a cada quadro.
+import * as THREE from 'three';
+import { Actor } from './actor.js';
+import { BotBrain } from './bots.js';
+import { Loot } from './loot.js';
+import { Zone } from './zone.js';
+import { Deploy } from './deploy.js';
+import { Effects } from './effects.js';
+import { PlayerCtl } from './player.js';
+import { followShadow, CheapShadows } from './environment.js';
+import { DIFFICULTY, DOWN } from './config.js';
+import { Sync } from './sync.js';
+import { Powers } from './powers.js';
+import { Pets } from './pets.js';
+import { Vehicles } from './vehicles.js';
+
+const _p = new THREE.Vector3();
+export class Game {
+  constructor({ scene, camera, lights, world, models, decals, audio, input, hud }) {
+    Object.assign(this, { scene, camera, lights, world, models, decals, audio, input, hud });
+    this.running = false;
+    this.view = 260;
+    this.portraits = {};
+    this.icons = {};
+  }
+
+  // cfg: { seed, modo, duo, elenco: [{ n, s, h, t, p }], eu, diff, link }
+  start(cfg) {
+    this.stop();
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+    this.time = 0;
+    this.over = false;
+    this.victory = false;
+    this.result = null;
+    this.endT = 0;
+    this.noises = [];
+    this.pathBudget = 1;
+    this.pickT = 0;
+    this.armedHint = false;
+    this.seed = cfg.seed >>> 0;
+    this.modo = cfg.modo;
+    this.duo = !!cfg.duo;
+    this.net = null;
+    this.diff = DIFFICULTY[cfg.diff] || DIFFICULTY.medio;
+    this.botDamage = this.diff.damage;
+    this.actors = [];
+    this.bots = [];
+    this.brains = new Map();
+    this.effects = new Effects(this.root, this.world.terrain);
+    this.loot = new Loot(this);
+    this.zone = new Zone(this);
+
+    cfg.elenco.forEach((e, i) => {
+      const a = new Actor(this, { id: i, name: e.n, skin: e.s, isPlayer: i === cfg.eu, human: !!e.h, team: e.t });
+      a.petBits = e.p || 0;
+      this.actors.push(a);
+      if (a.isPlayer) this.player = a;
+      if (!a.human) this.giveBrain(a);
+    });
+    this.alive = this.total = this.actors.length;
+    this.teams = this.totalTeams = new Set(this.actors.map((a) => a.team)).size;
+    this.places = new Map();
+    this.ctl = new PlayerCtl(this, this.player);
+    this.cine = null;
+    this.frozen = false;
+    this.powers = new Powers(this);
+    this.packs = this.actors.filter((a) => a.human && a.petBits).map((a) => new Pets(this, a));
+    this.pets = this.packs.find((k) => k.a === this.player) || null;
+    this.vehicles = new Vehicles(this);
+    this.shadows = new CheapShadows(this);
+    this.deploy = new Deploy(this);
+    this.deploy.begin();
+    if (cfg.link) this.net = new Sync(this, cfg.link);
+    this.ctl.yaw = Math.atan2(this.deploy.dir.x, this.deploy.dir.z) + 0.8; // de lado, para ver o dirigível
+    this.input.reset();
+    this.camera.clearViewOffset();
+    this.hud.start(this.player);
+    const gente = this.actors.filter((a) => a.human).length, mate = this.mates(this.player)[0];
+    this.hud.banner(mate ? 'VOCÊ E ' + mate.name.toUpperCase() : 'PREPARE-SE!', gente > 1 ? `${gente} jogadores e ${this.total - gente} bots na ilha` : this.input.touch ? 'Toque em PULAR quando quiser saltar' : 'Aperte ESPAÇO para saltar do dirigível', '#ffd23f', 4);
+    this.audio.horn();
+    this.running = true;
+  }
+
+  giveBrain(a) {
+    const brain = new BotBrain(this, a);
+    this.bots.push(brain);
+    this.brains.set(a, brain);
+    return brain;
+  }
+  mates(a) { return this.duo ? this.actors.filter((o) => o !== a && o.team === a.team) : []; }
+  // tem parceiro de pé para me levantar?
+  partnerUp(a) { return this.duo && !this.over && this.mates(a).some((o) => o.alive && !o.down); }
+
+  stop() {
+    if (!this.root) return;
+    if (this.partying) { this.audio.music(false); this.audio.musicGain.gain.value = 0.22; this.partying = false; }
+    this.running = false;
+    this.net?.close();
+    this.net = null;
+    this.powers.dispose();
+    for (const k of this.packs) k.dispose();
+    this.vehicles.dispose();
+    this.shadows.dispose();
+    this.deploy.dispose();
+    this.zone.dispose();
+    this.loot.dispose();
+    for (const a of this.actors) a.dispose();
+    this.effects.dispose();
+    this.scene.remove(this.root);
+    this.root = null;
+    this.audio.wind(0);
+    this.hud.stop();
+  }
+
+  camDist(pos) { return this.camera.position.distanceTo(pos); }
+
+  noise(actor) {
+    this.noises.push({ x: actor.pos.x, z: actor.pos.z, t: this.time, who: actor });
+    if (this.noises.length > 40) this.noises.shift();
+  }
+
+  // parceiro caído ao alcance
+  fallen(a) {
+    if (!this.duo) return null;
+    return this.mates(a).find((o) => o.alive && o.down && o.pos.distanceToSquared(a.pos) < 4.4) || null;
+  }
+
+  interact(actor) {
+    const mate = this.fallen(actor);
+    if (mate) { this.help(actor, mate); return; }
+    const n = this.loot.nearest(actor.pos);
+    if (!n) return;
+    if (n.chest) { this.loot.openChest(n.chest); return; }
+    const r = this.loot.take(actor, n.item, true);
+    if (r) { this.hud.toast(r.text, r.color); this.audio.pickup(); }
+    else this.hud.toast('Já está cheio', '#ffd1d1');
+  }
+
+  // começa a levantar o parceiro; sair de perto, atirar ou pular cancela
+  help(a, mate) {
+    if (a.reviving) { a.reviving = null; return; }
+    a.reviving = { who: mate, t: 0 };
+    a.healing = a.reloadT = a.emote = null;
+    a.vel.set(0, 0, 0);
+    a.yaw = Math.atan2(mate.pos.x - a.pos.x, mate.pos.z - a.pos.z);
+  }
+  updateDown(a, dt) {
+    if (a.down) {
+      const helped = this.mates(a).some((m) => m.reviving?.who === a);
+      if (!helped) { a.hp -= DOWN.bleed * dt; if (a.hp <= 0.5) { a.hp = 0; a.die(a.downBy, { weapon: 'não deu tempo' }); } }
+      return;
+    }
+    const r = a.reviving;
+    if (!r) return;
+    const it = a.intent;
+    if (!r.who.alive || !r.who.down || a.mode !== 'ground' || a.locked || a.stunT > 0 || it.jump || it.fire || Math.hypot(it.x, it.z) > 0.35 || r.who.pos.distanceToSquared(a.pos) > 7) { a.reviving = null; return; }
+    r.t += dt;
+    if (r.t < DOWN.revive) return;
+    a.reviving = null;
+    if (r.who.remote) this.net.send('r', r.who.id, a.id);
+    else r.who.getUp();
+    if (a === this.player) this.hud.toast(r.who.name + ' está de pé!', '#62f08a');
+  }
+  onDown(a, by, info) {
+    const p = this.player, mine = a === p || by === p || a.team === p.team;
+    if (!a.remote) this.net?.send('q', a.id, by ? by.id : -1, info.weapon || 0);
+    this.hud.feed(by?.name, a.name, by ? 'derrubou' : 'caiu', mine);
+    this.effects.burst(_p.set(a.pos.x, a.pos.y + 1, a.pos.z), 14, ['#ff5d7a', '#ffffff'], { speed: 3, up: 2, size: 0.08, life: 0.6, g: 7 });
+    if (a === p) { this.audio.defeat(); this.hud.banner('VOCÊ CAIU!', 'Rasteje até o seu parceiro: ele pode te levantar', '#ff5d7a', 3); }
+    else if (a.team === p.team) { this.audio.warn(); this.hud.banner(a.name.toUpperCase() + ' CAIU!', 'Chegue perto e toque em LEVANTAR', '#8ff0ff', 3); }
+    else if (by === p) { this.audio.kill(); this.hud.banner('DERRUBOU ' + a.name.toUpperCase(), 'Acabe com ele antes que o parceiro levante', '#ffb26b', 1.8); }
+  }
+  onRevive(a) {
+    if (!a.remote) this.net?.send('u', a.id);
+    if (a === this.player) { this.audio.heal(true); this.hud.banner('DE PÉ!', 'De volta à resenha', '#62f08a', 1.6); }
+  }
+
+  onHit(attacker, victim, h) {
+    if (attacker === this.player) {
+      this.hud.hitmarker(h.head, !victim.alive);
+      this.hud.number(h.point, h.dmg, h.head, victim.shield > 0);
+      this.audio.hit(h.head);
+    }
+    if (victim === this.player) {
+      this.hud.damageFrom(attacker.pos);
+      this.audio.hurt();
+    }
+  }
+
+  onDeath(victim, killer, info) {
+    const p = this.player;
+    this.count();
+    this.loot.dropAll(victim, info.drops);
+    this.effects.burst(_p.set(victim.pos.x, victim.pos.y + 1.4, victim.pos.z), 18, ['#ffd23f', '#fff275', '#ffffff'], { speed: 3, up: 2.5, size: 0.09, life: 0.7, g: 7 });
+    if (killer && killer !== victim) killer.kills++;
+    const mine = victim === p || killer === p || victim.team === p.team;
+    if (killer) this.hud.feed(killer.name, victim.name, info.head ? 'headshot' : info.weapon === 'Soco' ? 'socou' : info.weapon || 'eliminou', mine);
+    else this.hud.feed(null, victim.name, info.weapon || 'caiu na tempestade', mine);
+
+    if (killer === p && victim !== p) {
+      this.audio.kill();
+      this.hud.banner('ELIMINOU ' + victim.name.toUpperCase(), this.teams > 1 ? (this.duo ? `Restam ${this.teams} duplas` : `Restam ${this.alive} na resenha`) : '', '#ff5d7a', 1.8);
+    }
+    if (victim === p) {
+      this.deathBy = killer ? `Eliminado por ${killer.name}` + (info.weapon ? ` (${info.weapon})` : '') : 'A tempestade te pegou';
+      this.audio.defeat();
+      this.input.unlock();
+    }
+    // sem ninguém de pé no time, quem está caído também sai
+    if (!this.mates(victim).some((m) => m.alive && !m.down)) for (const m of this.mates(victim)) if (m.alive && m.down && !m.remote) m.die(m.downBy, { weapon: 'eliminou' });
+    if (this.mates(victim).some((m) => m.alive)) {
+      if (victim === p) this.hud.banner('SEU PARCEIRO CONTINUA', 'Se ele vencer, vocês dois vencem', '#8ff0ff', 3.4);
+      return;
+    }
+    if (this.places.has(victim.team)) return;
+    this.places.set(victim.team, this.teams + 1);
+    if (victim.team === p.team) this.finish(false, this.teams + 1, this.deathBy);
+    if (this.teams === 1) this.crown(this.actors.find((a) => a.alive).team);
+  }
+
+  count() {
+    const left = new Set();
+    this.alive = 0;
+    for (const a of this.actors) if (a.alive) { this.alive++; left.add(a.team); }
+    this.teams = left.size;
+  }
+
+  crown(team) {
+    this.places.set(team, 1);
+    for (const a of this.actors) if (a.alive && a.team === team) {
+      if (a.down) a.setDown(false);
+      a.emote = a === this.player ? 'vitoria' : 'samba';
+      a.emoteTime = 0;
+      a.intent.fire = false;
+    }
+    if (team === this.player.team) this.finish(true, 1);
+    else this.hud.toast(this.actors.filter((a) => a.team === team).map((a) => a.name).join(' e ') + (this.duo ? ' venceram' : ' venceu') + ' a partida', '#ffd23f');
+  }
+
+  finish(win, place, by = '') {
+    if (this.result) return;
+    this.over = true;
+    this.victory = win;
+    this.result = { win, place, by };
+    this.endT = win ? 3 : 2.4;
+    this.input.unlock();
+    if (!win) return;
+    if (this.player.alive) this.player.pose = null;
+    this.audio.victory();
+    this.hud.banner('#1 VITÓRIA!', this.duo ? 'Vocês são os reis da resenha' : 'Você é o rei da resenha', '#ffd23f', 3);
+  }
+
+  update(dt) {
+    const { world, player: p, camera } = this;
+    if (this.frozen) return;
+    this.time += dt;
+    this.pathBudget = 1;
+    const ct = this.net ? this.net.tick(dt) : dt; // tempestade e dirigível andam no relógio da partida
+    this.ctl.update(dt);
+    for (const b of this.bots) {
+      if (b.a.alive && !b.a.remote && b.a.mode === 'ground' && !b.a.locked && !b.a.stunT) {
+        if (b.a.emote) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = false; }
+        else b.update(dt);
+      }
+    }
+    this.deploy.update(dt, ct);
+    for (const a of this.actors) {
+      if (!a.alive || a.remote) continue;
+      if (this.duo) this.updateDown(a, dt);
+      if (!a.alive || a.mode !== 'ground' || a.locked || a.stunT > 0) continue;
+      const before = a.onGround;
+      a.physics(dt);
+      a.updateWeapon(dt);
+      if (a === p && !before && a.onGround && !a.weapon && !this.armedHint) {
+        this.armedHint = true;
+        this.hud.toast('Procure armas nas casas e nos baús dourados', '#ffd23f');
+      }
+    }
+    this.separate();
+    this.powers.update(dt);
+    this.vehicles.update(dt);
+
+    let ev = null;
+    for (let left = ct; left > 1e-4; left -= 0.5) ev = this.zone.update(Math.min(left, 0.5)) || ev; // quem ficou fora alcança os outros
+    if (ev === 'shrink') { this.hud.banner('A TEMPESTADE ESTÁ FECHANDO', 'Vá para dentro do círculo branco', '#d99bff', 3.2); this.audio.warn(); }
+    else if (ev === 'phase' && !this.zone.done) this.hud.toast('Nova zona marcada no mapa', '#d99bff');
+    for (const a of this.actors) {
+      if (!a.alive || a.remote || (a.mode !== 'ground' && a.mode !== 'drive' && a.mode !== 'fly')) continue;
+      if (this.zone.outside(a.pos)) {
+        a.zoneT = (a.zoneT || 0) + dt;
+        if (a.zoneT >= 1) {
+          a.zoneT -= 1;
+          a.damage(this.zone.dps * (a.human ? 1 : 0.8), null, { zone: true });
+          if (a === p) { this.audio.hurt(); }
+        }
+      } else a.zoneT = 0.6;
+    }
+
+    this.pickT -= dt;
+    if (this.pickT <= 0) {
+      this.pickT = 0.12;
+      for (const a of this.actors) {
+        if (!a.alive || a.remote || a.down || a.mode !== 'ground') continue;
+        const r = this.loot.autoPickup(a);
+        if (r && a === p) { this.hud.toast(r.text, r.color); this.audio.pickup(); }
+      }
+    }
+
+    for (const a of this.actors) a.animate(dt, this.camDist(a.pos), this.view);
+    for (const k of this.packs) k.update(dt);
+    this.ctl.camera(dt, camera);
+    this.shadows.update(!this.lights.sun.castShadow);
+
+    const focus = this.ctl.spectate && !p.alive && p.deadTime > 2.2 ? this.ctl.spectate.pos : p.mode === 'plane' ? this.deploy.pos : p.pos;
+    this.loot.update(dt, this.time, focus, 65);
+    this.effects.update(dt);
+    this.audio.setListener(camera.position.x, camera.position.z, this.ctl.yaw);
+    this.audio.wind(p.alive && (p.mode === 'skydive' || p.mode === 'parachute') ? Math.min(1, Math.abs(p.vel.y) / 28 + 0.15) : p.mode === 'plane' ? 0.12 : 0);
+    followShadow(this.lights, focus.x, focus.y, focus.z);
+    this.hud.update(dt);
+    this.party(focus);
+    this.net?.flush(dt);
+
+    if (this.result && this.endT > 0) {
+      this.endT -= dt;
+      if (this.endT <= 0) {
+        const r = this.result;
+        const data = { ...r, total: this.duo ? this.totalTeams : this.total, duo: this.duo, modo: this.modo, kills: p.kills, damage: p.damageDealt, time: this.time };
+        this.hud.end(data);
+        this.onEnd?.(data);
+      }
+    }
+  }
+
+  // chegando perto da The Choice dá pra ouvir o batidão
+  party(pos) {
+    const c = this.world.club, a = this.audio;
+    if (!c || !a.musicGain) return;
+    const d = Math.hypot(pos.x - c.x, pos.z - c.z), on = d < 38 && a.sound && a.musicOn && !this.over;
+    if (on) { a.musicGain.gain.value = 0.22 * Math.min(1, (38 - d) / 26); if (!a.timer) a.music(true); this.partying = true; }
+    else if (this.partying) { a.music(false); a.musicGain.gain.value = 0.22; this.partying = false; }
+  }
+
+  separate() {
+    const list = this.actors;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a.alive || a.mode !== 'ground' || a.locked) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b.alive || b.mode !== 'ground' || b.locked) continue;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
+        if (d2 > 0.46 || Math.abs(a.pos.y - b.pos.y) > 1.4) continue;
+        const d = Math.sqrt(d2) || 0.01, push = (0.68 - d) / 2 / d;
+        if (a.down || b.down) continue; // dá para chegar em cima de quem caiu
+        if (!a.remote) this.world.colliders.moveXZ(a.pos, -dx * push, -dz * push, 0.3, 1.6, 0.4);
+        if (!b.remote) this.world.colliders.moveXZ(b.pos, dx * push, dz * push, 0.3, 1.6, 0.4);
+      }
+    }
+  }
+}
+

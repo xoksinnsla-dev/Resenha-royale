@@ -1,0 +1,544 @@
+// Tela de jogo: vida, armas, mapa, bússola, avisos, marcador de acerto e telas de fim.
+import * as THREE from 'three';
+import { WEAPONS, AMMO, ITEMS, RARITY } from './config.js';
+import { HALF, POIS } from './layout.js';
+import { spreadFor } from './player.js';
+import { LANCA } from './vehicles.js';
+import { DOWN } from './config.js';
+
+const $ = (id) => document.getElementById(id);
+const _v = new THREE.Vector3();
+const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+export class HUD {
+  constructor(game) {
+    this.game = game;
+    this.cache = {};
+    this.slots = [...document.querySelectorAll('#slots .slot')];
+    this.slots.forEach((b) => b.addEventListener('click', () => game.input.press('s' + b.dataset.slot)));
+    this.mini = $('mini').getContext('2d', { willReadFrequently: true });
+    this.compass = $('compass').getContext('2d', { willReadFrequently: true });
+    this.mapOpen = false;
+    this.nums = [];
+    this.dirs = [];
+    this.t = 0;
+    document.querySelectorAll('#heals [data-heal]').forEach((d) => d.addEventListener('click', () => this.pickHeal(d.dataset.heal)));
+    $('mini').addEventListener('click', () => this.toggleMap());
+    $('bCloseMap').addEventListener('click', () => this.toggleMap(false));
+    $('mapc').addEventListener('click', () => this.toggleMap(false));
+    // barras do lançador: a altura do dedo na barra é o valor
+    document.querySelectorAll('#lanca .barra').forEach((bar) => {
+      const move = (e) => {
+        const p = game.input.point(e);
+        let top = 0;
+        for (let n = bar; n && n.id !== 'app'; n = n.offsetParent) top += n.offsetTop;
+        const k = THREE.MathUtils.clamp(1 - (p.y - top - 8) / (bar.offsetHeight - 16), 0, 1), A = game.vehicles.aim;
+        if (bar.dataset.barra === 'alt') A.alt = LANCA.min + (LANCA.max - LANCA.min) * k; else A.forca = k;
+      };
+      let on = false;
+      bar.addEventListener('pointerdown', (e) => { on = true; e.preventDefault(); try { bar.setPointerCapture(e.pointerId); } catch { /* ok */ } move(e); });
+      bar.addEventListener('pointermove', (e) => { if (on) move(e); });
+      for (const n of ['pointerup', 'pointercancel']) bar.addEventListener(n, () => { on = false; });
+    });
+    $('bLancar').addEventListener('click', () => { if (game.running) game.vehicles.launch(game.player); });
+  }
+
+  set(id, value, prop = 'textContent') {
+    const k = id + prop;
+    if (this.cache[k] === value) return;
+    this.cache[k] = value;
+    const e = $(id);
+    if (prop === 'width') e.style.width = value;
+    else if (prop === 'show') e.style.display = value;
+    else if (prop === 'hidden') e.classList.toggle('hidden', value);
+    else e[prop] = value;
+  }
+
+  start(player) {
+    this.cache = {};
+    this.p = player;
+    $('feed').textContent = '';
+    $('nums').textContent = '';
+    $('dmgdir').textContent = '';
+    $('toast').textContent = '';
+    $('banner').textContent = '';
+    this.nums.length = this.dirs.length = 0;
+    $('face').src = this.game.portraits[player.skin] || '';
+    this.mate = this.game.mates(player)[0] || null;
+    $('mate').classList.toggle('hidden', !this.mate);
+    if (this.mate) { $('mate').querySelector('img').src = this.game.portraits[this.mate.skin] || ''; $('mate').querySelector('b').textContent = this.mate.name; }
+    $('hud').classList.remove('hidden');
+    $('end').classList.add('hidden');
+    for (const b of document.querySelectorAll('#touch [data-btn]')) b.classList.remove('on', 'down');
+    this.toggleMap(false);
+  }
+  stop() {
+    document.body.classList.remove('cine', 'down', 'voo', 'lanca');
+    $('hud').classList.add('hidden');
+    $('end').classList.add('hidden');
+    this.toggleMap(false);
+  }
+
+  pickHeal(kind) {
+    const p = this.p;
+    if (!p?.items[kind]) return;
+    p.healSel = kind;
+    this.tellHeal(kind);
+  }
+  tellHeal(kind) {
+    const it = ITEMS[kind];
+    this.toast(`${it.name}: ${it.shield ? `+${it.shield} de escudo` : it.heal >= 100 ? 'enche a vida' : `+${it.heal} de vida`}`, it.shield ? '#8be3ff' : '#8dffb0');
+  }
+
+  syncToggles() {
+    const i = this.game.input;
+    document.querySelector('#touch [data-btn="crouch"]').classList.toggle('on', i.crouch);
+    document.querySelector('#touch [data-btn="aim"]').classList.toggle('on', i.aim);
+  }
+
+  toggleMap(v = !this.mapOpen) {
+    this.mapOpen = v;
+    $('bigmap').classList.toggle('hidden', !v);
+    if (v) { this.game.input.unlock(); this.drawBigMap(); }
+  }
+
+  banner(text, sub = '', color = '#ffffff', time = 2.6) {
+    const b = $('banner');
+    b.textContent = '';
+    const h = el('strong', null, text);
+    h.style.color = color;
+    b.append(h);
+    if (sub) b.append(el('span', null, sub));
+    b.classList.remove('show');
+    void b.offsetWidth;
+    b.classList.add('show');
+    clearTimeout(this.bannerT);
+    this.bannerT = setTimeout(() => b.classList.remove('show'), time * 1000);
+  }
+
+  toast(text, color = '#ffffff') {
+    const t = $('toast');
+    const e = el('div', null, text);
+    e.style.color = color;
+    t.append(e);
+    while (t.children.length > 3) t.firstChild.remove();
+    setTimeout(() => e.remove(), 1800);
+  }
+
+  feed(killer, victim, how, mine) {
+    const f = $('feed');
+    const row = el('div', 'row' + (mine ? ' mine' : ''));
+    if (killer) row.append(el('b', null, killer), el('i', null, how || 'eliminou'), el('b', 'victim', victim));
+    else row.append(el('b', 'victim', victim), el('i', null, how));
+    f.append(row);
+    while (f.children.length > 4) f.firstChild.remove();
+    setTimeout(() => row.remove(), 6000);
+  }
+
+  hitmarker(head, kill) {
+    const h = $('hitmark');
+    h.className = kill ? 'kill' : head ? 'head' : '';
+    void h.offsetWidth;
+    h.classList.add('show');
+  }
+
+  number(point, dmg, head, shield) {
+    const e = el('span', head ? 'head' : shield ? 'shield' : '', String(Math.round(dmg)));
+    $('nums').append(e);
+    this.nums.push({ e, p: point.clone().add(_v.set((Math.random() - 0.5) * 0.4, 0.45, 0)), t: 0 });
+    if (this.nums.length > 14) this.nums.shift().e.remove();
+  }
+
+  damageFrom(pos) {
+    let d = this.dirs.find((x) => x.pos.distanceTo(pos) < 3);
+    if (!d) {
+      d = { e: el('i'), pos: new THREE.Vector3(), t: 0 };
+      $('dmgdir').append(d.e);
+      this.dirs.push(d);
+      if (this.dirs.length > 4) this.dirs.shift().e.remove();
+    }
+    d.pos.copy(pos);
+    d.t = 1.4;
+    const v = $('vignette');
+    v.classList.remove('show');
+    void v.offsetWidth;
+    v.classList.add('show');
+  }
+
+  update(dt) {
+    const game = this.game, p = this.p, cam = game.camera, app = $('app');
+    const W = app.clientWidth, H = app.clientHeight;
+    this.t += dt;
+    const zone = game.zone;
+    this.set('alive', String(game.alive));
+    this.set('bottom', !p.alive, 'hidden');
+    const link = game.net?.link, ms = link ? (link.perdido ? 'sem conexão' : link.ms != null ? link.ms + ' ms' : 'online') : '';
+    this.set('ping', !link, 'hidden');
+    if (link && this.cache.ms !== ms) { this.cache.ms = ms; $('ping').textContent = ms; $('ping').classList.toggle('lento', !!link.perdido || link.ms > 220); }
+    this.set('kills', String(p.kills));
+    this.set('hpval', p.down ? Math.ceil(p.hp / DOWN.bleed) + 's' : String(Math.ceil(p.hp)));
+    this.set('shval', String(Math.ceil(p.shield)));
+    this.set('hpfill', Math.ceil(p.hp) + '%', 'width');
+    this.set('shfill', Math.ceil(p.shield) + '%', 'width');
+
+    const out = p.alive && p.mode !== 'plane' && zone.outside(p.pos);
+    this.set('outside', !out, 'hidden');
+    this.set('ztext', zone.done ? 'Zona final' : zone.shrinking ? 'Fechando' : 'Zona fecha em');
+    this.set('ztime', zone.done ? '' : clock(Math.ceil(zone.timeLeft)));
+
+    // armas
+    this.slots.forEach((b) => {
+      const i = +b.dataset.slot;
+      const w = i >= 0 ? p.slots[i] : null;
+      const key = (w ? w.type + w.rarity + ':' + w.mag : i < 0 ? 'fist' : '') + (p.cur === i ? '*' : '');
+      if (this.cache['slot' + i] === key) return;
+      this.cache['slot' + i] = key;
+      b.classList.toggle('on', p.cur === i);
+      b.classList.toggle('empty', i >= 0 && !w);
+      b.style.setProperty('--r', w ? RARITY[w.rarity].color : 'rgba(255,255,255,.25)');
+      if (i >= 0) {
+        const img = b.querySelector('img');
+        if (w) { img.src = game.icons[w.type]; img.alt = WEAPONS[w.type].name; }
+        img.style.visibility = w ? 'visible' : 'hidden';
+        b.querySelector('em').textContent = w ? w.mag : '';
+      }
+    });
+    const w = p.weapon;
+    this.set('wname', w ? WEAPONS[w.type].name : 'Soco');
+    this.set('mag', w ? String(w.mag) : '∞');
+    this.set('reserve', w ? '/ ' + p.ammo[WEAPONS[w.type].ammo] : '');
+    this.set('nCox', String(p.items.coxinha));
+    this.set('nGua', String(p.items.guarana));
+    this.set('nMar', String(p.items.marmita));
+    this.set('nCho', String(p.items.choco));
+    // cura selecionada: aparece no botão e fica marcada na lista
+    const kind = p.healKind(), kinds = Object.keys(ITEMS).filter((k) => p.items[k]).length;
+    this.set('healN', String(kind ? p.items[kind] : 0));
+    this.set('healImg', !kind, 'hidden');
+    this.set('healPlus', kind ? 'none' : '', 'show');
+    this.set('bHealNext', kinds < 2, 'hidden');
+    const mark = kind + Object.values(p.items).map((n) => (n ? 1 : 0)).join('');
+    if (this.cache.mark !== mark) {
+      this.cache.mark = mark;
+      if (kind) $('healImg').src = game.icons[kind];
+      document.querySelectorAll('#heals [data-heal]').forEach((d) => { d.classList.toggle('sel', d.dataset.heal === kind); d.classList.toggle('zero', !p.items[d.dataset.heal]); });
+    }
+    const cine = p.alive && (p.suitT != null || (game.cine && (game.cine.a === p || game.cine.b === p)));
+    if (this.cache.cine !== !!cine) { this.cache.cine = !!cine; document.body.classList.toggle('cine', !!cine); }
+    this.set('armor', !p.armor || p.suitT != null || !p.alive, 'hidden');
+
+    // barra de progresso (recarga / cura)
+    let prog = null, label = '';
+    const helper = p.down && this.mate?.reviving?.who === p ? this.mate : null;
+    if (p.reviving) { prog = p.reviving.t / DOWN.revive; label = 'Levantando ' + p.reviving.who.name; }
+    else if (helper) { prog = Math.min(1, helper.reviving.t / DOWN.revive); label = helper.name + ' está te levantando'; }
+    else if (p.healing) { prog = p.healing.t / p.healing.dur; label = 'Usando ' + ITEMS[p.healing.kind].name; }
+    else if (p.reloadT != null && p.def) { prog = p.reloadT / p.def.reload; label = 'Recarregando'; }
+    this.set('progress', prog == null, 'hidden');
+    if (prog != null) { this.set('plabel', label); this.set('pfill', Math.round(prog * 100) + '%', 'width'); }
+
+    // mira
+    const ctl = game.ctl;
+    const ground = p.alive && p.mode === 'ground' && !p.down && !game.over && !p.emote;
+    const aiming = p.alive && p.mode === 'fly' && !game.over;
+    this.set('scope', !ctl.scoped || !p.alive, 'hidden');
+    this.set('cross', !(ground || aiming) || ctl.scoped || this.mapOpen, 'hidden');
+    if (ground) {
+      const half = (cam.fov * Math.PI) / 360;
+      const gap = Math.round(THREE.MathUtils.clamp((spreadFor(p) / Math.tan(half)) * (H / 2) + 3, 4, 70));
+      const c = $('cross');
+      c.style.setProperty('--g', gap + 'px');
+      c.classList.toggle('enemy', !!ctl.onEnemy);
+      c.classList.toggle('dot', !w);
+    }
+
+    // interação
+    let prompt = '', color = '#ffd23f';
+    if (ground) {
+      const n = game.loot.nearest(p.pos), fallen = game.fallen(p);
+      if (fallen) { prompt = p.reviving ? 'Parar de levantar' : 'Levantar ' + fallen.name; color = '#62f08a'; }
+      else if (n) {
+        if (n.chest) prompt = 'Abrir baú';
+        else if (n.item.kind === 'weapon') prompt = 'Pegar ' + WEAPONS[n.item.type].name + ' · ' + RARITY[n.item.rarity].name;
+        else if (n.item.kind === 'ammo') prompt = 'Pegar ' + AMMO[n.item.type].name;
+        else prompt = 'Pegar ' + ITEMS[n.item.type].name;
+        if (n.item && n.item.kind === 'weapon') color = RARITY[n.item.rarity].color;
+      }
+    }
+    if (p.alive && !game.over && p.mode === 'drive') { prompt = 'Sair do veículo'; color = '#8ff0ff'; }
+    else if (ground && !prompt && !p.stunT) {
+      const v = game.vehicles.near(p);
+      if (v) { prompt = 'Dirigir ' + v.k.label.toLowerCase(); color = '#8ff0ff'; }
+    }
+    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : 'PEGAR');
+    this.duo(p, W, H, cam);
+    // lançador
+    const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !game.over;
+    this.set('lanca', !gun, 'hidden');
+    if (gun) {
+      const A = game.vehicles.aim, bars = this.bars ||= [...document.querySelectorAll('#lanca .barra')], key = Math.round(A.alt) + ',' + Math.round(A.forca * 100) + ',' + game.vehicles.dist + ',' + (p.vehicle.cool > 0);
+      if (this.cache.gun !== key) {
+        this.cache.gun = key;
+        bars[0].children[0].style.height = Math.round(((A.alt - LANCA.min) / (LANCA.max - LANCA.min)) * 100) + '%';
+        bars[0].children[1].textContent = Math.round(A.alt) + '°';
+        bars[1].children[0].style.height = Math.round(A.forca * 100) + '%';
+        bars[1].children[1].textContent = Math.round(A.forca * 100) + '%';
+        $('bLancar').querySelector('small').textContent = p.vehicle.cool > 0 ? 'recarregando' : (game.vehicles.dist || 0) + ' m';
+      }
+    }
+    const pe = $('prompt');
+    this.set('prompt', !prompt || p.mode === 'drive', 'hidden'); // dirigindo, o botão SAIR já basta
+    if (prompt) {
+      this.set('promptText', prompt);
+      pe.style.borderColor = color;
+    }
+    this.set('bUse', !prompt, 'hidden');
+
+    // salto
+    const air = p.mode === 'plane' || p.mode === 'skydive' || p.mode === 'parachute';
+    this.set('deploy', !air || !p.alive, 'hidden');
+    if (air) {
+      const d = game.deploy;
+      this.set('alt', p.mode === 'plane' ? 'No dirigível' : Math.max(0, Math.round(d ? d.altitude(p) : 0)) + ' m');
+      this.set('bJumpOut', p.mode === 'parachute' || (p.mode === 'plane' && !d.canJump), 'hidden');
+      this.set('bJumpOut', p.mode === 'plane' ? 'PULAR' : 'ABRIR PARAQUEDAS');
+      $('bJumpOut').disabled = false;
+    }
+    document.body.classList.toggle('flying', air || p.mode === 'heli');
+    document.body.classList.toggle('heli', p.mode === 'heli');
+    document.body.classList.toggle('drive', p.mode === 'drive');
+    document.body.classList.toggle('fly', p.mode === 'fly');
+    document.body.classList.toggle('voo', p.mode === 'launch');
+    document.body.classList.toggle('lanca', !!gun);
+    document.body.classList.toggle('down', p.alive && p.down);
+
+    // números de dano
+    for (let i = this.nums.length - 1; i >= 0; i--) {
+      const n = this.nums[i];
+      n.t += dt;
+      if (n.t > 0.85) { n.e.remove(); this.nums.splice(i, 1); continue; }
+      _v.copy(n.p);
+      _v.y += n.t * 0.7;
+      _v.project(cam);
+      n.e.style.display = _v.z < 1 ? '' : 'none';
+      n.e.style.transform = `translate(${((_v.x + 1) / 2) * W}px, ${((1 - _v.y) / 2) * H}px) translate(-50%,-50%) scale(${1 + Math.max(0, 0.15 - n.t) * 3})`;
+      n.e.style.opacity = String(Math.min(1, (0.85 - n.t) * 3));
+    }
+    // direção do dano
+    for (let i = this.dirs.length - 1; i >= 0; i--) {
+      const d = this.dirs[i];
+      d.t -= dt;
+      if (d.t <= 0) { d.e.remove(); this.dirs.splice(i, 1); continue; }
+      const dx = d.pos.x - p.pos.x, dz = d.pos.z - p.pos.z;
+      const yaw = ctl.yaw;
+      const fwd = dx * Math.sin(yaw) + dz * Math.cos(yaw), right = -dx * Math.cos(yaw) + dz * Math.sin(yaw);
+      d.e.style.transform = `rotate(${Math.atan2(right, fwd)}rad)`;
+      d.e.style.opacity = String(Math.min(1, d.t));
+    }
+
+    this.drawCompass(ctl.yaw);
+    this.frame = (this.frame || 0) + 1;
+    if (this.frame % 3 === 0) this.drawMini();
+    if (this.mapOpen && this.frame % 10 === 0) this.drawBigMap();
+  }
+
+  // parceiro do duo: vida dele, nome flutuando e aviso de quem caiu
+  duo(p, W, H, cam) {
+    const m = this.mate, game = this.game;
+    this.set('caido', !(p.alive && p.down) || game.over, 'hidden');
+    if (p.alive && p.down) {
+      const key = m?.alive && !m.down ? m.name + Math.round(m.pos.distanceTo(p.pos) / 5) : '';
+      if (this.cache.fall !== key) {
+        this.cache.fall = key;
+        $('caido').querySelector('b').textContent = 'VOCÊ CAIU';
+        $('caido').querySelector('span').textContent = `${m?.name || 'Seu parceiro'} pode te levantar: rasteje até ele`;
+      }
+    }
+    if (!m) return;
+    const e = $('mate'), key = m.alive ? (m.down ? 'd' : '') + Math.ceil(m.hp / 4) + ',' + Math.ceil(m.shield / 4) : 'x';
+    if (this.cache.mate !== key) {
+      this.cache.mate = key;
+      e.classList.toggle('caido', m.alive && m.down);
+      e.classList.toggle('fora', !m.alive);
+      const [hp, sh] = e.querySelectorAll('p i');
+      hp.style.width = (m.alive ? Math.ceil(m.hp) : 0) + '%';
+      sh.style.width = (m.alive ? Math.ceil(m.shield) : 0) + '%';
+    }
+    const t = $('tag'), show = m.alive && m.mode !== 'plane' && !game.over && !game.ctl.scoped && !document.body.classList.contains('cine');
+    this.set('tag', !show, 'hidden');
+    if (!show) return;
+    const d = m.pos.distanceTo(p.alive ? p.pos : cam.position), text = m.name + (d > 12 ? ` ${Math.round(d)} m` : '');
+    this.set('tag', text);
+    t.classList.toggle('caido', m.down);
+    _v.set(m.pos.x, m.pos.y + (m.down ? 1.1 : 2.15), m.pos.z).project(cam);
+    let x = _v.x, y = _v.y;
+    if (_v.z > 1) { x = -x; y = -0.8; }
+    x = THREE.MathUtils.clamp(x, -0.9, 0.9); y = THREE.MathUtils.clamp(y, -0.7, 0.82);
+    t.style.transform = `translate(${((x + 1) / 2) * W}px, ${((1 - y) / 2) * H}px) translate(-50%,-100%)`;
+  }
+
+  drawCompass(yaw) {
+    const g = this.compass, W = g.canvas.width, H = g.canvas.height;
+    const heading = (Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180) / Math.PI;
+    g.clearRect(0, 0, W, H);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const names = { 0: 'N', 45: 'NE', 90: 'L', 135: 'SE', 180: 'S', 225: 'SO', 270: 'O', 315: 'NO' };
+    const ppd = W / 130;
+    const start = Math.ceil((heading - 65) / 15) * 15;
+    for (let a = start; a <= heading + 65; a += 15) {
+      const x = W / 2 + (a - heading) * ppd;
+      const n = ((a % 360) + 360) % 360;
+      g.globalAlpha = 1 - Math.pow(Math.abs(a - heading) / 68, 2);
+      if (names[n]) {
+        g.font = (n % 90 ? '700 20px' : '900 28px') + ' system-ui, sans-serif';
+        g.fillStyle = n === 0 ? '#ff5d7a' : '#ffffff';
+        g.fillText(names[n], x, H / 2 + 1);
+      } else {
+        g.fillStyle = 'rgba(255,255,255,.75)';
+        g.fillRect(x - 1, H / 2 - 7, 2, 14);
+      }
+    }
+    g.globalAlpha = 1;
+    g.fillStyle = '#ffd23f';
+    g.beginPath();
+    g.moveTo(W / 2 - 7, 0);
+    g.lineTo(W / 2 + 7, 0);
+    g.lineTo(W / 2, 9);
+    g.fill();
+  }
+
+  drawZone(g, toX, toY, k, lw) {
+    const z = this.game.zone;
+    g.lineWidth = lw;
+    if (z.r < 400) {
+      g.save();
+      g.fillStyle = 'rgba(130,50,210,.38)';
+      g.beginPath();
+      g.rect(0, 0, g.canvas.width, g.canvas.height);
+      g.arc(toX(z.cx), toY(z.cz), Math.max(0, z.r * k), 0, Math.PI * 2, true);
+      g.fill();
+      g.restore();
+      g.strokeStyle = '#c67bff';
+      g.beginPath(); g.arc(toX(z.cx), toY(z.cz), Math.max(0, z.r * k), 0, Math.PI * 2); g.stroke();
+    }
+    if (!z.done) {
+      g.strokeStyle = '#ffffff';
+      g.setLineDash([lw * 3, lw * 2]);
+      g.beginPath(); g.arc(toX(z.nx), toY(z.nz), Math.max(1, z.nr * k), 0, Math.PI * 2); g.stroke();
+      g.setLineDash([]);
+    }
+  }
+
+  arrow(g, x, y, yaw, s, color) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.atan2(Math.sin(yaw), -Math.cos(yaw)));
+    g.fillStyle = color;
+    g.strokeStyle = '#1b1530';
+    g.lineWidth = s * 0.22;
+    g.beginPath();
+    g.moveTo(0, -s);
+    g.lineTo(s * 0.75, s * 0.8);
+    g.lineTo(0, s * 0.4);
+    g.lineTo(-s * 0.75, s * 0.8);
+    g.closePath();
+    g.stroke();
+    g.fill();
+    g.restore();
+  }
+
+  drawMini() {
+    const g = this.mini, S = g.canvas.width, game = this.game;
+    const focus = game.ctl.spectate && !this.p.alive ? game.ctl.spectate.pos : this.p.pos;
+    const span = this.p.mode === 'ground' ? 150 : 420, k = S / span;
+    const map = game.world.minimap, mk = map.width / (HALF * 2);
+    g.fillStyle = '#2f7fa8';
+    g.fillRect(0, 0, S, S);
+    g.drawImage(map, (focus.x - span / 2 + HALF) * mk, (focus.z - span / 2 + HALF) * mk, span * mk, span * mk, 0, 0, S, S);
+    const toX = (x) => (x - focus.x) * k + S / 2, toY = (z) => (z - focus.z) * k + S / 2;
+    this.drawZone(g, toX, toY, k, 3);
+    // tiros ouvidos
+    for (const n of game.noises) {
+      const age = game.time - n.t;
+      if (n.who === this.p || age > 2.2) continue;
+      if (Math.hypot(n.x - focus.x, n.z - focus.z) > 90) continue;
+      g.fillStyle = `rgba(255,70,70,${1 - age / 2.2})`;
+      g.beginPath(); g.arc(toX(n.x), toY(n.z), 5, 0, 7); g.fill();
+    }
+    if (game.deploy && this.p.mode === 'plane') {
+      const d = game.deploy;
+      g.strokeStyle = '#ffd23f';
+      g.setLineDash([8, 6]);
+      g.beginPath(); g.moveTo(toX(d.start.x), toY(d.start.z)); g.lineTo(toX(d.start.x + d.dir.x * d.length), toY(d.start.z + d.dir.z * d.length)); g.stroke();
+      g.setLineDash([]);
+    }
+    this.icons(g, toX, toY, 5, (v) => Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) < span * 0.7);
+    if (this.mate?.alive) { const m = this.mate, h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : '#37d6ff'); }
+    this.arrow(g, toX(focus.x), toY(focus.z), game.ctl.yaw, 11, '#ffd23f');
+  }
+
+  // veículos parados no mapa: quadradinho para carro, bolinha para moto, alvo rosa para o lançador
+  icons(g, toX, toY, s, near) {
+    for (const v of this.game.vehicles.list) {
+      if (v.driver || !near(v)) continue;
+      const x = toX(v.pos.x), y = toY(v.pos.z);
+      g.strokeStyle = '#1b1530'; g.lineWidth = s * 0.5;
+      g.beginPath();
+      if (v.kind === 'car') { g.fillStyle = '#ffffff'; g.rect(x - s * 0.8, y - s * 0.8, s * 1.6, s * 1.6); }
+      else if (v.kind === 'lanca') { g.fillStyle = '#ff3d73'; g.moveTo(x, y - s * 1.7); g.lineTo(x + s * 1.4, y + s); g.lineTo(x - s * 1.4, y + s); g.closePath(); }
+      else { g.fillStyle = '#ffffff'; g.arc(x, y, s * 0.75, 0, 7); }
+      g.stroke(); g.fill();
+    }
+  }
+
+  drawBigMap() {
+    const c = $('mapc'), g = c.getContext('2d', { willReadFrequently: true }), S = c.width, game = this.game;
+    const k = S / (HALF * 2);
+    const toX = (x) => (x + HALF) * k, toY = (z) => (z + HALF) * k;
+    g.drawImage(game.world.minimap, 0, 0, S, S);
+    this.drawZone(g, toX, toY, k, 3);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.font = '400 29px "Lilita One", system-ui, sans-serif';
+    for (const p of POIS) {
+      g.strokeStyle = 'rgba(27,21,48,.9)';
+      g.lineWidth = 7;
+      g.strokeText(p.name, toX(p.x), toY(p.z));
+      g.fillStyle = '#ffffff';
+      g.fillText(p.name, toX(p.x), toY(p.z));
+    }
+    this.icons(g, toX, toY, 8, () => true);
+    if (this.mate?.alive) this.arrow(g, toX(this.mate.pos.x), toY(this.mate.pos.z), this.mate.yaw, 12, this.mate.down ? '#ff3d73' : '#37d6ff');
+    const d = game.deploy;
+    if (d && this.p.mode === 'plane') {
+      g.strokeStyle = '#ffd23f';
+      g.lineWidth = 4;
+      g.setLineDash([12, 9]);
+      g.beginPath(); g.moveTo(toX(d.start.x), toY(d.start.z)); g.lineTo(toX(d.start.x + d.dir.x * d.length), toY(d.start.z + d.dir.z * d.length)); g.stroke();
+      g.setLineDash([]);
+      this.arrow(g, toX(d.pos.x), toY(d.pos.z), Math.atan2(d.dir.x, d.dir.z), 16, '#ff3d73');
+    } else this.arrow(g, toX(this.p.pos.x), toY(this.p.pos.z), game.ctl.yaw, 14, '#ffd23f');
+  }
+
+  end({ win, place, total, kills, damage, time, by, duo, modo }) {
+    const e = $('end');
+    e.classList.toggle('win', win);
+    $('endPlace').textContent = '#' + place;
+    $('endTitle').textContent = win ? (duo ? 'VOCÊS SÃO OS REIS DA RESENHA!' : 'VOCÊ É O REI DA RESENHA!') : duo ? 'Sua dupla foi eliminada' : 'Você foi eliminado';
+    $('endBy').textContent = (win ? (duo ? `Sobrou só a sua dupla entre ${total}` : `Sobrou só você entre ${total}`) : by) + (modo === 'treino' ? ' · treino não dá prêmio' : '');
+    $('premio').classList.add('hidden');
+    $('sKills').textContent = kills;
+    $('sDmg').textContent = Math.round(damage);
+    $('sTime').textContent = clock(time);
+    $('bWatch').classList.toggle('hidden', win);
+    e.classList.remove('hidden');
+  }
+}
