@@ -33,6 +33,22 @@ export function maisTelas(Telas, el, emblema) {
   const abas = (t, atual, lista) => el('div', { class: 'seg abas' }, ...lista.map(([k, nome, fn]) => el('button', { type: 'button', 'aria-pressed': String(k === atual), onclick: () => { t.som(); fn(); } }, nome)));
 
   Object.assign(Telas.prototype, {
+    // ---------- replays guardados neste aparelho ----------
+    async replays() {
+      const L = this.l, corpo = $('corpo');
+      $('folhaT').textContent = 'Replays';
+      if (!corpo.querySelector('.repLinhaL')) corpo.replaceChildren(el('p', { class: 'vazio' }, 'Procurando…'));
+      const l = await L.arquivo.lista();
+      if (this.aberta !== 'replays') return;
+      const quando = (t) => { const d = new Date(t), h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? 'hoje, ' + h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ', ' + h; };
+      corpo.replaceChildren(...(l.length ? l.map((m) => el('div', { class: 'repLinhaL' + (m.win ? ' win' : '') },
+        el('img', { src: L.portraits[m.s] || '', alt: '' }),
+        el('div', {}, el('b', {}, m.titulo), el('span', {}, `${m.kills} ${m.kills === 1 ? 'abate' : 'abates'} · ${m.modo} · ${Math.floor(m.dura / 60)}:${String(m.dura % 60).padStart(2, '0')} · ${quando(m.id)}`)),
+        el('button', { type: 'button', class: 'mini sim', onclick: (e) => { this.som(); e.target.disabled = true; e.target.textContent = 'Abrindo…'; L.abreReplay(m.id); } }, 'Assistir'),
+        el('button', { type: 'button', class: 'mini fora', 'aria-label': 'Apagar replay', onclick: async () => { this.som(); await L.arquivo.apaga(m.id); this.replays(); } }, '×')))
+        : [el('p', { class: 'vazio' }, 'Jogue uma partida: ela aparece aqui para você rever inteira, com câmera livre.')]),
+        el('p', { class: 'nota' }, 'As 6 últimas partidas ficam guardadas neste aparelho.'));
+    },
     abas(atual, lista) { return abas(this, atual, lista); },
 
     // ---------- loja: skins de arma ----------

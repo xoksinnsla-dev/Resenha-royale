@@ -82,7 +82,7 @@ const snackMat = () => canvasTex('snack', 128, 160, (g, w, h) => {
 });
 
 // ---------------------------------------------------------------- modelos
-function makeHeli() {
+export function makeHeli() {
   const g = new THREE.Group();
   part(g, ball(1, 16), '#ff3d73', 0, 0, 0).scale.set(1.05, 0.95, 1.6);
   part(g, ball(0.78, 14), '#9fe3ff', 0, 0.12, 0.92, { emissive: '#1c4a66' }).scale.set(1.1, 0.95, 1);
@@ -1374,7 +1374,7 @@ export class Powers {
     if (x) {
       if (x.w === 'cake') this.cake(a, !!x.b);
       else if (x.w === 'hold') this.hold(a);
-      else if (this.game.actors[x.t]) { if (!a.acaraje) this.hold(a); this.throwAcaraje(a, this.game.actors[x.t]); }
+      else { const q = x.t === this.game.chefe.id ? this.game.chefe : this.game.actors[x.t]; if (q) { if (!a.acaraje) this.hold(a); this.throwAcaraje(a, q); } }
       return true;
     }
     this.extra = false; // o aviso sai quando ele escolher
@@ -1476,6 +1476,11 @@ export class Powers {
   }
 
   swallow(a, target) {
+    if (!target.char) { // o Capivarão engole de uma vez
+      this.game.effects.burst(_v.set(target.pos.x, target.pos.y + 2.4, target.pos.z), 20, ['#ff6b5b', '#ffb26b', '#ffd23f'], { speed: 3.4, up: 2.5, size: 0.12, life: 0.7, g: 7 });
+      if (!a.remote) target.damage(60, a, { weapon: 'Acarajé' });
+      return;
+    }
     const mouth = new THREE.Mesh(ball(0.06, 10), mat('#3a0d10'));
     mouth.scale.set(1.2, 1.35, 0.5);
     mouth.position.set(0, 0.04, 0.215);

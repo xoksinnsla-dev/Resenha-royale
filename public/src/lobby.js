@@ -89,8 +89,8 @@ const MODOS = {
 };
 
 export class Lobby {
-  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, icons, onPlay, onChange }) {
-    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, icons, onPlay, onChange });
+  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, icons, onPlay, onChange, arquivo, abreReplay }) {
+    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, icons, onPlay, onChange, arquivo, abreReplay });
     this.spot = new THREE.Vector3(-15, 0, 25.5);
     this.spot.y = world.colliders.supportY(this.spot.x, this.spot.z, 0.2, 60, 0.5, world.terrain.heightAt(this.spot.x, this.spot.z));
     this.t = 0;

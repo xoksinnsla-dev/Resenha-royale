@@ -59,7 +59,7 @@ export class Telas {
     else if (this.lojaAba === 'armas') this.l.mostraArma(this.armaSel || 'ouro');
     if (nome !== 'loja' && this.l.active && this.l.shown !== this.l.conta.perfil.skin) this.l.view(this.l.conta.perfil.skin, false);
     if (!nome) return;
-    $('folhaT').textContent = { passe: 'Passe da Resenha', loja: 'Loja', ranque: 'Ranqueada', top: 'Top da resenha', amigos: 'Amigos e clã', conta: 'Sua conta' }[nome];
+    $('folhaT').textContent = { passe: 'Passe da Resenha', loja: 'Loja', ranque: 'Ranqueada', top: 'Top da resenha', replays: 'Replays', amigos: 'Amigos e clã', conta: 'Sua conta' }[nome];
     $('corpo').scrollTop = 0;
     this[nome]();
   }

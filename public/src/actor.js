@@ -376,7 +376,7 @@ export class Actor {
     if (this.flag) { this.flag.parent?.remove(this.flag); this.flag = null; }
     this.vel.set(0, 0, 0);
     info.drops ||= this.game.x4 ? [] : this.game.loot.inventory(this);
-    if (!this.remote && !info.far) this.game.manda('k', this.id, killer ? killer.id : -1, info.weapon || 0, info.head ? 1 : 0, info.drops);
+    if (!this.remote && !info.far) this.game.manda('k', this.id, killer ? killer.id : -1, info.weapon || 0, info.head ? 1 : 0, info.drops, killer && killer !== this ? [Math.round(this.game.agora() * 100) / 100, Math.round(killer.pos.distanceTo(this.pos)), Math.ceil(killer.hp || 0), killer.mode === 'skydive' || killer.mode === 'launch' || (killer.mode === 'ground' && !killer.onGround) ? 1 : 0] : 0);
     this.game.onDeath(this, killer, info);
   }
 
@@ -618,7 +618,7 @@ function shoot(game, actor, w, def) {
   }
   game.audio.shot(w.type, actor.pos, actor.isPlayer);
   game.noise(actor);
-  game.net?.shot(actor);
+  game.tirou(actor);
   for (const [victim, h] of hits) {
     const had = victim.shield;
     victim.damage(h.dmg, actor, { head: h.head, weapon: def.name });

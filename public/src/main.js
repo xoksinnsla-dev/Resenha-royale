@@ -16,6 +16,8 @@ import { emblema } from './telas.js';
 import { RANQUES, nivelDe } from './regras.js';
 import { Adm } from './adm.js';
 import { Clima } from './clima.js';
+import { Arquivo } from './replay.js';
+import { Tocador } from './tocador.js';
 
 const $ = (id) => document.getElementById(id);
 const PIXELS = [1, 1.25, 1.75];
@@ -137,7 +139,8 @@ async function boot(data = {}) {
   let state = 'lobby', paused = false, pausedAt = 0, scale = 1;
   const size = { w: 1, h: 1 };
   const persist = () => save('resenha.cfg', settings);
-  const lobby = new Lobby({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, icons: images.icons, onPlay: (cfg) => startMatch(cfg), onChange: persist });
+  const arquivo = new Arquivo(); // últimas partidas, para rever
+  const lobby = new Lobby({ arquivo, abreReplay: async (id) => { const r = await arquivo.le(id).catch(() => null); if (r) abreReplay(r); else { lobby.recado('Não deu para abrir esse replay'); lobby.telas.replays(); } }, scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, icons: images.icons, onPlay: (cfg) => startMatch(cfg), onChange: persist });
   // dentro do Claude, a sala ao vivo pode chegar depois: o lobby passa a ser online na hora
   conta.chegando?.then((c) => { if (c) { conta = c; lobby.setConta(c); } });
 
@@ -188,6 +191,32 @@ async function boot(data = {}) {
     const r = await conta.feitos(f, game.modo);
     return r?.resumo || null;
   }
+  const tocador = new Tocador({ game, input, camera, audio, sai: () => goHome() });
+  // guarda a partida que acabou de ser gravada
+  function guarda() {
+    const rec = game.rec, p = game.player;
+    if (!rec || rec.salvo || game.replay) return;
+    const r = game.result, x4 = r?.placar, lugar = r ? r.place : game.teams;
+    arquivo.salva(rec, { s: p.skin, kills: p.kills, win: !!r?.win, modo: { casual: 'Casual', ranqueada: 'Ranqueada', treino: 'Treino', x4: '4x4' }[game.modo] || 'Casual', titulo: x4 ? `${r.win ? 'Vitória' : r.empate ? 'Empate' : 'Derrota'} ${x4[0]} × ${x4[1]}` : r?.win ? '#1 Vitória!' : r ? `#${lugar} de ${game.duo ? game.totalTeams : game.total}` : 'Saiu antes do fim' }).then(() => { if (state === 'lobby') lobby.telas.refaz('replays'); }).catch((e) => console.warn('replay', e));
+  }
+  async function abreReplay(rec) {
+    if (state === 'loading') return;
+    if (state === 'match') { contaFeitos(); guarda(); }
+    state = 'loading';
+    audio.unlock();
+    if (input.touch) fullscreen(settings.landscape);
+    lobby.hide(); closeMenu();
+    contou = true;
+    game.stop(); conta.livre?.();
+    progress(0.9, 'Voltando no tempo…');
+    $('loading').classList.remove('hidden');
+    await pause(60);
+    try { game.start({ ...rec.cfg, replay: rec }); } catch (e) { console.error(e); $('loading').classList.add('hidden'); state = 'match'; goHome(); lobby.recado('Não deu para abrir esse replay'); return; }
+    $('loading').classList.add('hidden');
+    $('touch').classList.add('live');
+    input.enabled = true; paused = false; state = 'match';
+    tocador.abre(rec);
+  }
   async function startMatch(cfg) {
     if (state === 'loading') { cfg.link?.close(); return; }
     stage = 'partida'; set('resenha.boot', '1'); healthyAt = time + 10;
@@ -198,6 +227,7 @@ async function boot(data = {}) {
     state = 'loading';
     lobby.hide();
     abandona();
+    guarda();
     closeMenu();
     game.stop();
     resize();
@@ -226,12 +256,14 @@ async function boot(data = {}) {
 
   // saiu no meio de uma ranqueada: conta como a colocação daquele momento (com servidor, é ele quem decide)
   function abandona() {
-    if (game.running && !game.result && !game.net && game.modo === 'ranqueada' && game.time > 20) conta.premia({ win: false, place: game.teams, total: game.totalTeams, kills: game.player.kills, modo: game.modo });
+    if (game.running && !game.replay && !game.result && !game.net && game.modo === 'ranqueada' && game.time > 20) conta.premia({ win: false, place: game.teams, total: game.totalTeams, kills: game.player.kills, modo: game.modo });
   }
 
   function goHome() {
     abandona();
     contaFeitos().then((r) => { if (r?.missoes.length) lobby.recado(`Missão completa: ${r.missoes[0]} (+${r.rp} R.P.)`); });
+    guarda();
+    if (game.replay) tocador.fecha();
     closeMenu();
     game.stop();
     conta.livre?.();
@@ -256,7 +288,7 @@ async function boot(data = {}) {
     const g = $('ganho');
     g.classList.toggle('nada', !p.rp);
     g.querySelector('b').textContent = p.rp ? `+${p.rp} R.P.` : '';
-    g.querySelector('span').textContent = p.rp ? 'para gastar em Personagens' : p.nao ? 'A conexão caiu: esta partida não contou' : 'R.P. só para quem vence. Bora de novo?';
+    g.querySelector('span').textContent = p.rp ? 'para gastar na Loja' : p.nao ? 'A conexão caiu: esta partida não contou' : 'R.P. só para quem vence. Bora de novo?';
     if (r.empate && p.rp) g.querySelector('span').textContent = 'metade do prêmio pelo empate';
     const rk = $('ptRank'), ranked = r.modo === 'ranqueada' && !p.nao;
     rk.classList.toggle('hidden', !ranked);
@@ -327,6 +359,9 @@ async function boot(data = {}) {
   click('bFull', () => fullscreen(false));
   click('bAgain', () => { goHome(); lobby.play(); });
   click('bHome', goHome);
+  click('bReplay', () => { if (game.rec) abreReplay(game.rec); });
+  click('bJogada', () => { $('end').classList.add('hidden'); if (!game.cenaJogada(() => $('end').classList.remove('hidden'))) $('end').classList.remove('hidden'); });
+  toque($('pulaCena'), () => { if (game.cena) game.cena.pulou = true; });
   click('bWatch', () => {
     $('end').classList.add('hidden');
     hud.toast(input.touch ? 'Assistindo: PULAR troca de jogador' : 'Assistindo: Espaço troca de jogador', '#ffd23f');
@@ -377,7 +412,8 @@ async function boot(data = {}) {
     else if (state === 'match') {
       if (input.take('pause') && !paused) openMenu();
       if (input.take('map') && !paused) hud.toggleMap();
-      if (!paused || game.net) game.update(dt);
+      if (game.replay) { if (!paused) tocador.quadro(dt); }
+      else if (!paused || game.net) game.update(dt);
     } else return;
     if (resample) { resample = false; pixels(); }
     world.update(time, dt, camera, game.view, scene.fog);
@@ -411,11 +447,13 @@ async function boot(data = {}) {
   if (gl.isContextLost()) return;
   stage = 'lobby';
   healthyAt = 5;
-  renderer.setAnimationLoop(frame);
+  // um erro num quadro não pode congelar o jogo: anota e segue no próximo
+  let falhas = 0;
+  renderer.setAnimationLoop((now) => { try { frame(now); } catch (e) { if (falhas++ < 8) console.error('quadro', e); } });
   progress(1, 'Bora!');
   await pause(120);
   $('loading').classList.add('hidden');
-  window.__dbg = { game, lobby, hud, input, camera, renderer, scene, world, startMatch, goHome, get state() { return state; } };
+  window.__dbg = { game, tocador, arquivo, abreReplay, clima, lobby, hud, input, camera, renderer, scene, world, startMatch, goHome, get state() { return state; } };
   window.__ready = true;
 }
 

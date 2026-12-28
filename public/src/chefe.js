@@ -340,7 +340,11 @@ export class Chefe {
       if (dono) this.pensa(dt); else this.segue(dt);
       this.age(dt, dono);
       this.empurra(dt);
-      if (dono && g.net?.link.others && (this.redeT -= dt) <= 0) { this.redeT = 0.2; g.manda('b', +this.pos.x.toFixed(2), +this.pos.z.toFixed(2), +giro(this.yaw).toFixed(2), Math.ceil(this.hp), ATOS.indexOf(this.act), +this.at.toFixed(2)); }
+      if (dono && (this.redeT -= dt) <= 0) {
+        this.redeT = 0.2;
+        const e = ['b', +this.pos.x.toFixed(2), +this.pos.z.toFixed(2), +giro(this.yaw).toFixed(2), Math.ceil(this.hp), ATOS.indexOf(this.act), +this.at.toFixed(2)];
+        if (g.net?.link.others) g.manda(...e); else g.rec?.push(e);
+      }
     } else if (this.at > 3.2) { g.effects.confetti(_p.copy(this.pos).setY(this.pos.y + 1.5), 120); this.m.visible = false; }
     this.anima(dt);
     this.mostra();

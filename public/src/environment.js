@@ -249,7 +249,7 @@ export class CheapShadows {
       this.m.compose(this.p.set(x, y + 0.035, z), this.q.setFromEuler(this.e), this.s.set(w, 1, l));
       this.contact.setMatrixAt(n++, this.m);
     };
-    for (const a of g.actors) {
+    for (const a of g.cena ? g.cena.fant.values() : g.actors) {
       const d = cam.distanceTo(a.pos), show = on && d < 60 && a.char.group.visible && !(a.invisT > 0) && a.mode !== 'plane' && a.mode !== 'heli';
       const near = show && d < (a.isPlayer ? 60 : 26);
       if (near) {
@@ -276,5 +276,6 @@ export class CheapShadows {
     this.contact.count = n;
     this.contact.instanceMatrix.needsUpdate = true;
   }
+  larga(a) { const c = this.map.get(a); if (c) { c.mesh.parent?.remove(c.mesh); c.mat.dispose(); this.map.delete(a); } }
   dispose() { for (const c of this.map.values()) { c.mesh.parent?.remove(c.mesh); c.mat.dispose(); } this.contact.dispose(); this.contact.material.dispose(); }
 }

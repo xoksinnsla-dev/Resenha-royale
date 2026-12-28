@@ -85,7 +85,7 @@ export class Clima {
   some() { this.chuvaM.visible = this.respM.visible = false; if (this.bolt) this.bolt.visible = false; }
 
   em(k, t) { const a = this.r[k], i = clamp(Math.floor(t), 0, TEMPO - 2); return lerp(a[i], a[i + 1], clamp(t - i, 0, 1)); }
-  agora() { return Math.max(0, this.game.agora()); }
+  agora() { return Math.max(0, this.game.cena ? this.game.cena.t : this.game.agora()); } // na cena, o tempo que fazia na hora
 
   // a cada quadro: junta o roteiro com o que o ADM mandou
   passa(dt) {

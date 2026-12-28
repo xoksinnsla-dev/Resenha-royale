@@ -122,7 +122,7 @@ export class Eventos {
     this.meteoros = [];
     this.itemT = this.meteT = 1.5;
     this.festaT = 0;
-    for (const x of this.guardados.splice(0)) this.aplica(game.player, x);
+    if (!game.replay) for (const x of this.guardados.splice(0)) this.aplica(game.player, x);
   }
   acaba() { this.poderes.clear(); this.meteoros = []; this.game = null; $('app').classList.remove('ev-escuro'); }
   // só um aparelho sorteia onde as coisas caem; os outros recebem pela partida

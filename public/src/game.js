@@ -13,13 +13,14 @@ import { NOME_TIME, NOME_TIMES } from './regras.js';
 import { Eventos } from './eventos.js';
 import { Falas } from './falas.js';
 import { textoMissao, SKINS_ARMA } from './passe.js';
-import { Sync } from './sync.js';
+import { Sync, TYPES } from './sync.js';
 import { Powers } from './powers.js';
 import { Pets } from './pets.js';
 import { Vehicles } from './vehicles.js';
 import { Chefe } from './chefe.js';
 import { Volta } from './volta.js';
 import { Quatro } from './x4.js';
+import { Gravador, Cena, Reprodutor, CamReplay, melhorJogada } from './replay.js';
 
 const _p = new THREE.Vector3();
 export class Game {
@@ -36,6 +37,8 @@ export class Game {
   // cfg: { seed, modo, tam, elenco: [{ n, s, h, t, p }], eu, diff, link }
   start(cfg) {
     this.stop();
+    this.replay = cfg.replay || null; // assistindo a uma gravação: ninguém é controlado por aqui
+    this.rec = null; this.cena = null; this.fila = null; this.viuJogada = false; this.fimGeral = false;
     this.root = new THREE.Group();
     this.scene.add(this.root);
     this.time = 0;
@@ -65,18 +68,18 @@ export class Game {
     this.x4?.zona(this.zone);
 
     cfg.elenco.forEach((e, i) => {
-      const a = new Actor(this, { id: i, name: e.n, skin: e.s, isPlayer: i === cfg.eu, human: !!e.h, team: e.t });
+      const a = new Actor(this, { id: i, name: e.n, skin: e.s, isPlayer: i === cfg.eu && !cfg.replay, human: !!e.h, team: e.t });
       for (const id of e.a || []) if (SKINS_ARMA[id]) a.armas[SKINS_ARMA[id].arma] = id;
       a.petBits = e.p || 0;
       this.actors.push(a);
-      if (a.isPlayer) this.player = a;
-      if (!a.human) this.giveBrain(a);
+      if (i === cfg.eu) this.player = a;
+      if (!a.human && !cfg.replay) this.giveBrain(a);
     });
     this.alive = this.total = this.actors.length;
     this.teams = this.totalTeams = new Set(this.actors.map((a) => a.team)).size;
     this.fe = {}; // o que o jogador fez nesta partida (missões e passe)
     this.places = new Map();
-    this.ctl = new PlayerCtl(this, this.player);
+    this.ctl = cfg.replay ? new CamReplay(this) : new PlayerCtl(this, this.player);
     this.cine = null;
     this.frozen = false;
     this.powers = new Powers(this);
@@ -89,7 +92,8 @@ export class Game {
     this.deploy = new Deploy(this);
     if (!this.x4) this.deploy.begin();
     this.ev.comeca(this);
-    if (cfg.link) this.net = new Sync(this, cfg.link);
+    if (cfg.replay) this.net = new Reprodutor(this, cfg.replay);
+    else { this.rec = new Gravador(this, cfg); if (cfg.link) this.net = new Sync(this, cfg.link); }
     this.ctl.yaw = Math.atan2(this.deploy.dir.x, this.deploy.dir.z) + 0.8; // de lado, para ver o dirigível
     this.input.reset();
     this.camera.clearViewOffset();
@@ -104,12 +108,48 @@ export class Game {
   }
 
   // evento da partida: vai para os outros aparelhos (quando tem gente)
-  manda(...ev) { this.net?.send(...ev); }
+  manda(...ev) { this.rec?.push(ev); this.net?.send(...ev); }
+  // cada tiro vai para a gravação; pela rede, só se alguém de fora puder ver
+  tirou(a) {
+    const e = ['s', a.id, TYPES.indexOf(a.weapon.type), Math.round(a.aimPoint.x * 10) / 10, Math.round(a.aimPoint.y * 10) / 10, Math.round(a.aimPoint.z * 10) / 10];
+    this.rec?.push(e);
+    if (this.net && (a.isPlayer || this.net.watched(a))) this.net.send(...e);
+  }
+
+  // ---------- cenas: replay da eliminação e play da partida ----------
+  // op: { tipo, de, ate, foco, alvo, momentos, titulo, sub }
+  abreCena(op, depois) {
+    this.fechaCena(true);
+    if (!this.rec || !op) { depois?.(); return false; }
+    this.cena = new Cena(this, this.rec, op);
+    this.depois = depois;
+    return true;
+  }
+  fechaCena(calado) {
+    const c = this.cena, d = this.depois;
+    this.fila = null;
+    if (!c) return;
+    this.cena = null; this.depois = null;
+    c.fecha();
+    this.ctl.follow = null;
+    if (this.result) this.endT = Math.min(this.endT, 0.4);
+    if (!calado) d?.();
+  }
+  // o que eu vi antes de cair, pelos olhos de quem me eliminou
+  cenaMorte(quem, eu, t, curta) {
+    if (this.over && this.victory || eu.alive || !this.rec) return;
+    this.abreCena({ tipo: 'morte', de: t - (curta ? 2.3 : 4.4), ate: t + (curta ? 0.5 : 1.1), foco: quem.id, alvo: eu.id, momentos: [t], titulo: 'REPLAY DA ELIMINAÇÃO', sub: `Pelos olhos de ${quem.name}` });
+  }
+  cenaJogada(depois) {
+    const j = this.rec && melhorJogada(this.rec);
+    this.viuJogada ||= this.fimGeral || !!this.x4; // no meio da partida ainda não é a definitiva
+    return this.abreCena(j && { tipo: 'jogada', ...j }, depois);
+  }
   agora() { return this.net ? this.net.now() : this.time; }
 
   // conta para missões e passe; avisa quando uma missão do dia completa
   feito(k, n = 1) {
-    if (!(n > 0) || this.modo === 'treino') return;
+    if (!(n > 0) || this.modo === 'treino' || this.replay) return;
     const antes = this.fe[k] || 0, m = this.missoes.findIndex((x) => x.k === k);
     this.fe[k] = antes + n;
     if (m < 0) return;
@@ -143,6 +183,8 @@ export class Game {
     if (!this.root) return;
     if (this.partying) { this.audio.music(false); this.audio.musicGain.gain.value = 0.22; this.partying = false; }
     this.running = false;
+    this.replay = null;
+    this.fechaCena(true);
     this.clima.acaba();
     this.net?.close();
     this.net = null;
@@ -249,7 +291,7 @@ export class Game {
     if (killer && killer !== victim) killer.kills++;
     const mine = victim === p || killer === p || victim.team === p.team;
     if (killer) this.hud.feed(killer.name, victim.name, info.head ? 'headshot' : info.weapon === 'Soco' ? 'socou' : info.weapon || 'eliminou', mine);
-    else this.hud.feed(null, victim.name, info.weapon || 'caiu na tempestade', mine);
+    else this.hud.feed(null, victim.name, info.weapon && info.weapon !== 'eliminou' ? info.weapon : 'caiu na tempestade', mine);
 
     if (victim === p) this.viveu ??= this.time;
     if (killer === p && victim !== p) {
@@ -264,6 +306,7 @@ export class Game {
       this.deathBy = killer ? `Eliminado por ${killer.name}` + (info.weapon ? ` (${info.weapon})` : '') : /meteoro/.test(info.weapon || '') ? 'Um meteoro te acertou' : 'A tempestade te pegou';
       if (!this.x4) this.audio.defeat();
       this.input.unlock();
+      if (killer && killer !== victim && !this.replay) { const t = this.agora(), curta = !!this.x4; this.fila = { t: curta ? 0.55 : 1.5, faz: () => this.cenaMorte(killer, victim, t, curta) }; }
     }
     if (this.x4) return; // no 4x4 quem morre volta
     // sem ninguém de pé no time, quem está caído também sai
@@ -287,6 +330,8 @@ export class Game {
 
   crown(team) {
     this.places.set(team, 1);
+    this.fimGeral = true;
+    if (this.result && !this.viuJogada && !this.replay) this.fila = { t: 3, faz: () => { if (document.getElementById('end').classList.contains('hidden')) this.cenaJogada(() => { if (this.dados) this.hud.end(this.dados); }); } }; // assistiu até o fim
     for (const a of this.actors) if (a.alive && a.team === team) {
       if (a.down) a.setDown(false);
       a.emote = a === this.player ? 'vitoria' : 'samba';
@@ -298,7 +343,7 @@ export class Game {
   }
 
   finish(win, place, by = '', mais = {}) {
-    if (this.result) return;
+    if (this.result || this.replay) return;
     this.over = true;
     this.victory = win;
     this.result = { win, place, by, ...mais };
@@ -376,12 +421,15 @@ export class Game {
       }
     }
 
+    this.rec?.passo();
+    if (this.fila && (this.fila.t -= dt) <= 0) { const f = this.fila; this.fila = null; f.faz(); }
     for (const a of this.actors) a.animate(dt, this.camDist(a.pos), this.view);
     for (const k of this.packs) k.update(dt);
-    this.ctl.camera(dt, camera);
+    if (this.cena?.update(dt)) this.fechaCena();
+    if (this.cena) { this.cena.camera(dt, camera); this.ctl.shake = 0; } else this.ctl.camera(dt, camera);
     this.shadows.update(!this.lights.sun.castShadow);
 
-    const focus = this.ctl.spectate && !p.alive && p.deadTime > 2.2 ? this.ctl.spectate.pos : p.mode === 'plane' ? this.deploy.pos : p.pos;
+    const focus = this.cena ? this.cena.foco.pos : this.replay ? this.ctl.onde() : this.ctl.spectate && !p.alive && p.deadTime > 2.2 ? this.ctl.spectate.pos : p.mode === 'plane' ? this.deploy.pos : p.pos;
     this.loot.update(dt, this.time, focus, 65);
     this.effects.update(dt);
     this.audio.setListener(camera.position.x, camera.position.z, this.ctl.yaw);
@@ -392,13 +440,16 @@ export class Game {
     this.party(focus);
     this.net?.flush(dt);
 
-    if (this.result && this.endT > 0) {
+    if (this.result && this.endT > 0 && !this.cena && !this.fila) {
       this.endT -= dt;
       if (this.endT <= 0) {
         const r = this.result;
         const data = { ...r, total: this.duo ? this.totalTeams : this.total, tam: this.tam, modo: this.modo, kills: p.kills, damage: p.damageDealt, time: this.time };
-        this.hud.end(data);
+        this.dados = data;
         this.onEnd?.(data);
+        // acabou para todo mundo: primeiro a play da partida, depois o placar
+        if ((this.fimGeral || this.x4) && !this.viuJogada && this.cenaJogada(() => this.hud.end(data))) return;
+        this.hud.end(data);
       }
     }
   }

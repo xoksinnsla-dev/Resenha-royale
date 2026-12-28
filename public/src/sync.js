@@ -4,14 +4,71 @@ import * as THREE from 'three';
 import { WEAPONS, ITEMS, AMMO } from './config.js';
 import { ghostShot } from './actor.js';
 
-const TYPES = Object.keys(WEAPONS);
+export const TYPES = Object.keys(WEAPONS);
 const MODES = ['ground', 'plane', 'skydive', 'parachute', 'drive', 'fly', 'heli', 'launch'];
 const EMOTES = [null, 'passinho', 'samba', 'dab', 'vitoria', 'aceno', 'pose'];
-const TAM = 19, TICK = 1 / 15;
+export const TAM = 19;
+const TICK = 1 / 15;
 const TAU = Math.PI * 2;
 const clamp = THREE.MathUtils.clamp;
-const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = {};
 const r1 = (x) => Math.round(x * 10) / 10;
+
+// um personagem em 19 bytes: vai pela rede e também para a gravação da partida
+export function empacota(d, o, a) {
+  const w = a.weapon, it = a.intent;
+  d.setUint8(o, a.id);
+  d.setInt16(o + 1, clamp(Math.round(a.pos.x * 100), -32767, 32767), true);
+  d.setInt16(o + 3, clamp(Math.round(a.pos.y * 100), -32767, 32767), true);
+  d.setInt16(o + 5, clamp(Math.round(a.pos.z * 100), -32767, 32767), true);
+  d.setUint16(o + 7, Math.round((((a.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
+  d.setInt8(o + 9, clamp(Math.round(a.pitch * 80), -127, 127));
+  d.setInt8(o + 10, clamp(Math.round(a.vel.x * 2.5), -127, 127));
+  d.setInt8(o + 11, clamp(Math.round(a.vel.z * 2.5), -127, 127));
+  d.setUint8(o + 12, Math.max(0, MODES.indexOf(a.mode)) | (a.crouching ? 8 : 0) | (it.aim ? 16 : 0) | (a.onGround ? 32 : 0) | (it.sprint ? 64 : 0) | (a.down ? 128 : 0));
+  d.setUint8(o + 13, (w ? TYPES.indexOf(w.type) + 1 | w.rarity << 3 : 0) | (a.reloadT != null ? 32 : 0) | (a.healing ? 64 : 0) | (a.reviving ? 128 : 0));
+  d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
+  d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
+  d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)));
+  d.setUint16(o + 17, a.vehicle ? a.vehicle.id + 1 : 0, true);
+}
+export function abrePacote(d, o, t) {
+  const f = d.getUint8(o + 12), w = d.getUint8(o + 13);
+  return {
+    t, x: d.getInt16(o + 1, true) / 100, y: d.getInt16(o + 3, true) / 100, z: d.getInt16(o + 5, true) / 100,
+    yaw: d.getUint16(o + 7, true) / 65535 * TAU, pitch: d.getInt8(o + 9) / 80, vx: d.getInt8(o + 10) / 2.5, vz: d.getInt8(o + 11) / 2.5,
+    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: d.getUint16(o + 17, true) - 1,
+  };
+}
+// guarda um estado já aberto (c) com o lugar de m
+export function fechaPacote(d, o, i, m, c) {
+  const pos = (k, v) => d.setInt16(o + k, clamp(Math.round(v * 100), -32767, 32767), true), curto = (k, v) => d.setInt8(o + k, clamp(Math.round(v), -127, 127));
+  d.setUint8(o, i); pos(1, m.x); pos(3, m.y); pos(5, m.z);
+  d.setUint16(o + 7, Math.round((((m.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
+  curto(9, m.pitch * 80); curto(10, m.vx * 2.5); curto(11, m.vz * 2.5);
+  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em); d.setUint16(o + 17, c.v + 1, true);
+}
+// entre dois momentos p e q: curva suave que respeita a velocidade nas pontas
+export function meio(p, q, rt, out) {
+  let x, y, z, yaw = p.yaw, pitch = p.pitch, vx = p.vx, vz = p.vz, vy = 0;
+  if (q && rt >= p.t) {
+    const D = q.t - p.t, u = clamp((rt - p.t) / D, 0, 1), far = Math.hypot(q.x - p.x, q.z - p.z) > 6 + D * 55;
+    if (far) { x = q.x; y = q.y; z = q.z; } else {
+      const u2 = u * u, u3 = u2 * u, h1 = 2 * u3 - 3 * u2 + 1, h2 = u3 - 2 * u2 + u, h3 = 3 * u2 - 2 * u3, h4 = u3 - u2;
+      x = h1 * p.x + h2 * D * p.vx + h3 * q.x + h4 * D * q.vx;
+      z = h1 * p.z + h2 * D * p.vz + h3 * q.z + h4 * D * q.vz;
+      y = p.y + (q.y - p.y) * u;
+    }
+    yaw = p.yaw + Math.atan2(Math.sin(q.yaw - p.yaw), Math.cos(q.yaw - p.yaw)) * u;
+    pitch = p.pitch + (q.pitch - p.pitch) * u;
+    vx += (q.vx - p.vx) * u; vz += (q.vz - p.vz) * u; vy = (q.y - p.y) / D;
+  } else {
+    const e = clamp(rt - p.t, 0, 0.25);
+    x = p.x + p.vx * e; y = p.y; z = p.z + p.vz * e;
+    if (rt - p.t > 0.4) vx = vz = 0;
+  }
+  return Object.assign(out, { x, y, z, vx, vy, vz, yaw, pitch });
+}
 
 export class Sync {
   constructor(game, link) {
@@ -97,23 +154,7 @@ export class Sync {
     this.link.sendState(b);
   }
 
-  pack(d, o, a) {
-    const w = a.weapon, it = a.intent;
-    d.setUint8(o, a.id);
-    d.setInt16(o + 1, clamp(Math.round(a.pos.x * 100), -32767, 32767), true);
-    d.setInt16(o + 3, clamp(Math.round(a.pos.y * 100), -32767, 32767), true);
-    d.setInt16(o + 5, clamp(Math.round(a.pos.z * 100), -32767, 32767), true);
-    d.setUint16(o + 7, Math.round((((a.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
-    d.setInt8(o + 9, clamp(Math.round(a.pitch * 80), -127, 127));
-    d.setInt8(o + 10, clamp(Math.round(a.vel.x * 2.5), -127, 127));
-    d.setInt8(o + 11, clamp(Math.round(a.vel.z * 2.5), -127, 127));
-    d.setUint8(o + 12, Math.max(0, MODES.indexOf(a.mode)) | (a.crouching ? 8 : 0) | (it.aim ? 16 : 0) | (a.onGround ? 32 : 0) | (it.sprint ? 64 : 0) | (a.down ? 128 : 0));
-    d.setUint8(o + 13, (w ? TYPES.indexOf(w.type) + 1 | w.rarity << 3 : 0) | (a.reloadT != null ? 32 : 0) | (a.healing ? 64 : 0) | (a.reviving ? 128 : 0));
-    d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
-    d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
-    d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)));
-    d.setUint16(o + 17, a.vehicle ? a.vehicle.id + 1 : 0, true);
-  }
+  pack(d, o, a) { empacota(d, o, a); }
 
   // ---------- chegada ----------
   readState(u8) {
@@ -122,12 +163,7 @@ export class Sync {
     for (let o = 5; o + TAM <= u8.length; o += TAM) {
       const a = this.game.actors[d.getUint8(o)];
       if (!a || !a.remote || !a.alive) continue;
-      const f = d.getUint8(o + 12), w = d.getUint8(o + 13);
-      const p = {
-        t, x: d.getInt16(o + 1, true) / 100, y: d.getInt16(o + 3, true) / 100, z: d.getInt16(o + 5, true) / 100,
-        yaw: d.getUint16(o + 7, true) / 65535 * TAU, pitch: d.getInt8(o + 9) / 80, vx: d.getInt8(o + 10) / 2.5, vz: d.getInt8(o + 11) / 2.5,
-        f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: d.getUint16(o + 17, true) - 1,
-      };
+      const p = abrePacote(d, o, t);
       const s = (a.sync ||= { buf: [], lag: late, gap: 0.1, delay: late + 0.14, fresh: true }), last = s.buf[s.buf.length - 1];
       if (last && t <= last.t) continue;
       if (last) s.gap += (Math.min(0.5, t - last.t) - s.gap) * 0.12;
@@ -154,25 +190,11 @@ export class Sync {
     s.delay += clamp(want - s.delay, -dt * 0.12, dt * 0.3);
     const rt = now - s.delay, b = s.buf;
     while (b.length > 2 && b[1].t <= rt) b.shift();
-    const p = b[0], q = b[1];
-    let x, y, z, yaw = p.yaw, pitch = p.pitch, vx = p.vx, vz = p.vz, vy = 0;
-    if (q && rt >= p.t) {
-      const D = q.t - p.t, u = clamp((rt - p.t) / D, 0, 1), far = Math.hypot(q.x - p.x, q.z - p.z) > 6 + D * 55;
-      if (far) { x = q.x; y = q.y; z = q.z; } else {
-        // curva suave que respeita a velocidade nas pontas
-        const u2 = u * u, u3 = u2 * u, h1 = 2 * u3 - 3 * u2 + 1, h2 = u3 - 2 * u2 + u, h3 = 3 * u2 - 2 * u3, h4 = u3 - u2;
-        x = h1 * p.x + h2 * D * p.vx + h3 * q.x + h4 * D * q.vx;
-        z = h1 * p.z + h2 * D * p.vz + h3 * q.z + h4 * D * q.vz;
-        y = p.y + (q.y - p.y) * u;
-      }
-      yaw = p.yaw + Math.atan2(Math.sin(q.yaw - p.yaw), Math.cos(q.yaw - p.yaw)) * u;
-      pitch = p.pitch + (q.pitch - p.pitch) * u;
-      vx += (q.vx - p.vx) * u; vz += (q.vz - p.vz) * u; vy = (q.y - p.y) / D;
-    } else {
-      const e = clamp(rt - p.t, 0, 0.25);
-      x = p.x + p.vx * e; y = p.y; z = p.z + p.vz * e;
-      if (rt - p.t > 0.4) vx = vz = 0;
-    }
+    this.coloca(a, b[0], b[1], rt, now, dt);
+  }
+  // põe o personagem no lugar e na pose daquele instante
+  coloca(a, p, q, rt, now, dt) {
+    const { x, y, z, vx, vy, vz, yaw, pitch } = meio(p, q, rt, _o);
     const c = q && rt >= q.t ? q : p;
     // já avisou que desceu do veículo: pacote velho não coloca de volta
     if (!a.cineHold) this.setMode(a, c.mode === 'drive' && c.t <= (a.outT ?? -1) ? 'ground' : c.mode, c.v, now);
@@ -219,6 +241,7 @@ export class Sync {
 
   apply(ev) {
     const g = this.game, A = g.actors, a = A[ev[1]], [k] = ev;
+    if (g.rec && k !== 'd' && k !== 'r' && k !== 'B' && k !== 'f') g.rec.push(ev);
     if (k === 's') { if (a?.remote && a.alive) ghostShot(g, a, TYPES[ev[2]], _v.set(ev[3], ev[4], ev[5]).clone()); }
     else if (k === 'j') { if (a?.remote) { a.anim.punch(); g.audio.swing(a.pos, false); } }
     else if (k === 'd') {

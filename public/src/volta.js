@@ -99,7 +99,8 @@ export class Volta {
     g.effects.confetti(_v.set(a.pos.x, a.pos.y, a.pos.z), 40);
     g.hud.feed(quem?.name, a.name, 'trouxe de volta', a.team === p.team);
     g.count();
-    if (a === p) {
+    if (a === p && !g.replay) {
+      g.fechaCena();
       g.viveu = undefined;
       g.ctl.spectate = null; g.ctl.pitch = -0.55;
       g.input.reset(); g.input.enabled = true;
@@ -228,7 +229,7 @@ export function vive(g, a) {
   for (const k in a.ammo) a.ammo[k] = 0;
   for (const k in a.items) a.items[k] = 0;
   // a pessoa saiu do jogo enquanto estava morta: um bot assume
-  if (!a.remote && a !== g.player) {
+  if (!a.remote && a !== g.player && !g.replay) {
     if (a.human && g.net) a.human = false;
     const b = g.brains.get(a) || g.giveBrain(a);
     b.path = b.goal = b.target = b.ordem = b.goalItem = null; b.visible = false; b.state = 'idle'; b.seenAt = b.heard = -10;

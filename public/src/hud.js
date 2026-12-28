@@ -594,6 +594,8 @@ export class HUD {
     $('sDmg').textContent = Math.round(damage);
     $('sTime').textContent = clock(time);
     $('bWatch').classList.toggle('hidden', win || !!placar);
+    $('bJogada').textContent = this.game.fimGeral || placar ? 'Play da partida' : 'Melhor jogada';
+    $('bJogada').classList.toggle('hidden', !this.game.rec?.ev.some((x) => x[1] === 'k' && x[3] >= 0));
     e.classList.remove('hidden');
   }
 }

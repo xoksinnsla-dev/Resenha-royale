@@ -83,8 +83,9 @@ export class Quatro {
     a.protT = X4.escudo;
     this.bolha(a);
     g.count();
+    if (a === g.player) g.fechaCena();
     if (g.camDist(a.pos) < 60) g.effects.sparkle(a.pos, a.team === g.player.team ? '#8ff0ff' : '#ff8fab');
-    if (a !== g.player) return;
+    if (a !== g.player || g.replay) return;
     g.viveu = undefined; g.ctl.spectate = null;
     g.input.reset(); g.input.enabled = true;
     if (!g.input.touch) g.input.lock();
@@ -103,7 +104,7 @@ export class Quatro {
   acaba(a, b, longe = false) {
     const g = this.game;
     if (this.fim) return;
-    if (!longe) g.manda('E', a, b);
+    if (!longe) g.manda('E', a, b); else g.rec?.push(['E', a, b]);
     this.placar = [a, b]; this.fim = true;
     const eu = g.player.team, meus = this.placar[eu], deles = this.placar[1 - eu];
     for (const x of g.actors) { x.intent.fire = x.intent.aim = false; x.intent.x = x.intent.z = 0; x.protT = 0; if (x.alive && !x.remote && this.placar[x.team] > this.placar[1 - x.team] && x.mode === 'ground') { x.emote = x === g.player ? 'vitoria' : 'samba'; x.emoteTime = 0; } }
