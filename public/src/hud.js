@@ -5,6 +5,8 @@ import { HALF, POIS } from './layout.js';
 import { spreadFor } from './player.js';
 import { LANCA } from './vehicles.js';
 import { DOWN } from './config.js';
+import { NOME_TIME } from './regras.js';
+import { Gas } from './gas.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -15,6 +17,8 @@ const el = (tag, cls, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
+
+const CORES = ['#37d6ff', '#ffb224', '#7dff8a']; // cada parceiro tem a sua cor
 
 export class HUD {
   constructor(game) {
@@ -27,6 +31,7 @@ export class HUD {
     this.mapOpen = false;
     this.nums = [];
     this.dirs = [];
+    this.gas = new Gas();
     this.t = 0;
     document.querySelectorAll('#heals [data-heal]').forEach((d) => d.addEventListener('click', () => this.pickHeal(d.dataset.heal)));
     $('mini').addEventListener('click', () => this.toggleMap());
@@ -70,15 +75,23 @@ export class HUD {
     $('banner').textContent = '';
     this.nums.length = this.dirs.length = 0;
     $('face').src = this.game.portraits[player.skin] || '';
-    this.mate = this.game.mates(player)[0] || null;
-    $('mate').classList.toggle('hidden', !this.mate);
-    if (this.mate) { $('mate').querySelector('img').src = this.game.portraits[this.mate.skin] || ''; $('mate').querySelector('b').textContent = this.mate.name; }
+    // cartão e etiqueta de cada um do time
+    this.time = this.game.mates(player).map((m, i) => {
+      const card = el('div', 'mate'), img = el('img'), box = el('div'), hp = el('i'), sh = el('i'), a = el('p'), b = el('p', 's'), tag = el('div', 'tag');
+      img.src = this.game.portraits[m.skin] || ''; img.alt = '';
+      a.append(hp); b.append(sh); box.append(el('b', null, m.name), a, b); card.append(img, box);
+      card.style.setProperty('--t', CORES[i]); tag.style.setProperty('--t', CORES[i]);
+      return { m, card, hp, sh, tag, cor: CORES[i] };
+    });
+    $('mates').replaceChildren(...this.time.map((t) => t.card));
+    $('tags').replaceChildren(...this.time.map((t) => t.tag));
     $('hud').classList.remove('hidden');
     $('end').classList.add('hidden');
     for (const b of document.querySelectorAll('#touch [data-btn]')) b.classList.remove('on', 'down');
     this.toggleMap(false);
   }
   stop() {
+    this.gas.update(0, false);
     document.body.classList.remove('cine', 'down', 'voo', 'lanca');
     $('hud').classList.add('hidden');
     $('end').classList.add('hidden');
@@ -189,6 +202,7 @@ export class HUD {
 
     const out = p.alive && p.mode !== 'plane' && zone.outside(p.pos);
     this.set('outside', !out, 'hidden');
+    this.gas.update(dt, out && !game.over && (p.mode === 'ground' || p.mode === 'drive' || p.mode === 'fly'));
     this.set('ztext', zone.done ? 'Zona final' : zone.shrinking ? 'Fechando' : 'Zona fecha em');
     this.set('ztime', zone.done ? '' : clock(Math.ceil(zone.timeLeft)));
 
@@ -235,7 +249,7 @@ export class HUD {
 
     // barra de progresso (recarga / cura)
     let prog = null, label = '';
-    const helper = p.down && this.mate?.reviving?.who === p ? this.mate : null;
+    const helper = p.down ? this.time.find((t) => t.m.reviving?.who === p)?.m : null;
     if (p.reviving) { prog = p.reviving.t / DOWN.revive; label = 'Levantando ' + p.reviving.who.name; }
     else if (helper) { prog = Math.min(1, helper.reviving.t / DOWN.revive); label = helper.name + ' está te levantando'; }
     else if (p.healing) { prog = p.healing.t / p.healing.dur; label = 'Usando ' + ITEMS[p.healing.kind].name; }
@@ -277,7 +291,7 @@ export class HUD {
       if (v) { prompt = 'Dirigir ' + v.k.label.toLowerCase(); color = '#8ff0ff'; }
     }
     this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : 'PEGAR');
-    this.duo(p, W, H, cam);
+    this.equipe(p, W, H, cam);
     // lançador
     const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !game.over;
     this.set('lanca', !gun, 'hidden');
@@ -348,39 +362,39 @@ export class HUD {
     if (this.mapOpen && this.frame % 10 === 0) this.drawBigMap();
   }
 
-  // parceiro do duo: vida dele, nome flutuando e aviso de quem caiu
-  duo(p, W, H, cam) {
-    const m = this.mate, game = this.game;
+  // time: vida de cada um, nome flutuando e aviso de quem caiu
+  equipe(p, W, H, cam) {
+    const game = this.game, longe = (m) => m.pos.distanceTo(p.pos);
     this.set('caido', !(p.alive && p.down) || game.over, 'hidden');
     if (p.alive && p.down) {
-      const key = m?.alive && !m.down ? m.name + Math.round(m.pos.distanceTo(p.pos) / 5) : '';
+      const m = this.time.map((t) => t.m).filter((x) => x.alive && !x.down).sort((a, b) => longe(a) - longe(b))[0], key = m ? m.name : '';
       if (this.cache.fall !== key) {
         this.cache.fall = key;
         $('caido').querySelector('b').textContent = 'VOCÊ CAIU';
-        $('caido').querySelector('span').textContent = `${m?.name || 'Seu parceiro'} pode te levantar: rasteje até ele`;
+        $('caido').querySelector('span').textContent = `${m?.name || 'Alguém do time'} pode te levantar: rasteje até lá`;
       }
     }
-    if (!m) return;
-    const e = $('mate'), key = m.alive ? (m.down ? 'd' : '') + Math.ceil(m.hp / 4) + ',' + Math.ceil(m.shield / 4) : 'x';
-    if (this.cache.mate !== key) {
-      this.cache.mate = key;
-      e.classList.toggle('caido', m.alive && m.down);
-      e.classList.toggle('fora', !m.alive);
-      const [hp, sh] = e.querySelectorAll('p i');
-      hp.style.width = (m.alive ? Math.ceil(m.hp) : 0) + '%';
-      sh.style.width = (m.alive ? Math.ceil(m.shield) : 0) + '%';
-    }
-    const t = $('tag'), show = m.alive && m.mode !== 'plane' && !game.over && !game.ctl.scoped && !document.body.classList.contains('cine');
-    this.set('tag', !show, 'hidden');
-    if (!show) return;
-    const d = m.pos.distanceTo(p.alive ? p.pos : cam.position), text = m.name + (d > 12 ? ` ${Math.round(d)} m` : '');
-    this.set('tag', text);
-    t.classList.toggle('caido', m.down);
-    _v.set(m.pos.x, m.pos.y + (m.down ? 1.1 : 2.15), m.pos.z).project(cam);
-    let x = _v.x, y = _v.y;
-    if (_v.z > 1) { x = -x; y = -0.8; }
-    x = THREE.MathUtils.clamp(x, -0.9, 0.9); y = THREE.MathUtils.clamp(y, -0.7, 0.82);
-    t.style.transform = `translate(${((x + 1) / 2) * W}px, ${((1 - y) / 2) * H}px) translate(-50%,-100%)`;
+    const some = game.over || game.ctl.scoped || document.body.classList.contains('cine');
+    this.time.forEach((t, i) => {
+      const m = t.m, key = m.alive ? (m.down ? 'd' : '') + Math.ceil(m.hp / 4) + ',' + Math.ceil(m.shield / 4) : 'x';
+      if (this.cache['mate' + i] !== key) {
+        this.cache['mate' + i] = key;
+        for (const e of [t.card, t.tag]) e.classList.toggle('caido', m.alive && m.down);
+        t.card.classList.toggle('fora', !m.alive);
+        t.hp.style.width = (m.alive ? Math.ceil(m.hp) : 0) + '%';
+        t.sh.style.width = (m.alive ? Math.ceil(m.shield) : 0) + '%';
+      }
+      const show = m.alive && m.mode !== 'plane' && !some;
+      if (this.cache['tag' + i] !== show) { this.cache['tag' + i] = show; t.tag.style.display = show ? '' : 'none'; }
+      if (!show) return;
+      const d = m.pos.distanceTo(p.alive ? p.pos : cam.position), text = m.name + (d > 12 ? ` ${Math.round(d)} m` : '');
+      if (this.cache['tagt' + i] !== text) { this.cache['tagt' + i] = text; t.tag.textContent = text; }
+      _v.set(m.pos.x, m.pos.y + (m.down ? 1.1 : 2.15), m.pos.z).project(cam);
+      let x = _v.x, y = _v.y;
+      if (_v.z > 1) { x = -x; y = -0.8; }
+      x = THREE.MathUtils.clamp(x, -0.9, 0.9); y = THREE.MathUtils.clamp(y, -0.7, 0.82);
+      t.tag.style.transform = `translate(${((x + 1) / 2) * W}px, ${((1 - y) / 2) * H}px) translate(-50%,-100%)`;
+    });
   }
 
   drawCompass(yaw) {
@@ -480,7 +494,7 @@ export class HUD {
       g.setLineDash([]);
     }
     this.icons(g, toX, toY, 5, (v) => Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) < span * 0.7);
-    if (this.mate?.alive) { const m = this.mate, h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : '#37d6ff'); }
+    for (const { m, cor } of this.time) if (m.alive) { const h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : cor); }
     this.arrow(g, toX(focus.x), toY(focus.z), game.ctl.yaw, 11, '#ffd23f');
   }
 
@@ -516,7 +530,7 @@ export class HUD {
       g.fillText(p.name, toX(p.x), toY(p.z));
     }
     this.icons(g, toX, toY, 8, () => true);
-    if (this.mate?.alive) this.arrow(g, toX(this.mate.pos.x), toY(this.mate.pos.z), this.mate.yaw, 12, this.mate.down ? '#ff3d73' : '#37d6ff');
+    for (const { m, cor } of this.time) if (m.alive) this.arrow(g, toX(m.pos.x), toY(m.pos.z), m.yaw, 12, m.down ? '#ff3d73' : cor);
     const d = game.deploy;
     if (d && this.p.mode === 'plane') {
       g.strokeStyle = '#ffd23f';
@@ -528,12 +542,13 @@ export class HUD {
     } else this.arrow(g, toX(this.p.pos.x), toY(this.p.pos.z), game.ctl.yaw, 14, '#ffd23f');
   }
 
-  end({ win, place, total, kills, damage, time, by, duo, modo }) {
+  end({ win, place, total, kills, damage, time, by, tam = 1, modo }) {
+    const duo = tam > 1, meu = tam === 2 ? 'a sua dupla' : 'o seu ' + NOME_TIME[tam];
     const e = $('end');
     e.classList.toggle('win', win);
     $('endPlace').textContent = '#' + place;
-    $('endTitle').textContent = win ? (duo ? 'VOCÊS SÃO OS REIS DA RESENHA!' : 'VOCÊ É O REI DA RESENHA!') : duo ? 'Sua dupla foi eliminada' : 'Você foi eliminado';
-    $('endBy').textContent = (win ? (duo ? `Sobrou só a sua dupla entre ${total}` : `Sobrou só você entre ${total}`) : by) + (modo === 'treino' ? ' · treino não dá prêmio' : '');
+    $('endTitle').textContent = win ? (duo ? 'VOCÊS SÃO OS REIS DA RESENHA!' : 'VOCÊ É O REI DA RESENHA!') : duo ? (tam === 2 ? 'Sua dupla foi eliminada' : `Seu ${NOME_TIME[tam]} foi eliminado`) : 'Você foi eliminado';
+    $('endBy').textContent = (win ? (duo ? `Sobrou só ${meu} entre ${total}` : `Sobrou só você entre ${total}`) : by) + (modo === 'treino' ? ' · treino não dá prêmio' : '');
     $('premio').classList.add('hidden');
     $('sKills').textContent = kills;
     $('sDmg').textContent = Math.round(damage);

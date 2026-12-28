@@ -9,7 +9,7 @@ import { followShadow } from './environment.js';
 import { makeDog, animateDog } from './pets.js';
 import { WEAPONS } from './config.js';
 import { Telas, emblema } from './telas.js';
-import { ranqueDe, nivelDe, RANQUES } from './regras.js';
+import { ranqueDe, nivelDe, RANQUES, TIMES, timeOk } from './regras.js';
 
 const $ = (id) => document.getElementById(id);
 const EMOTES = ['aceno', 'passinho', 'pose', 'samba', 'dab', 'vitoria'];
@@ -94,7 +94,7 @@ export class Lobby {
     this.off = 0.03;
     this.chars = new Map();
     this.active = false;
-    this.mate = null;
+    this.mates = [];
     this.dogs = [['petAdm', 'adm', -0.78], ['petOrelha', 'orelha', 0.82]].map(([key, kind, dx]) => ({ key, dx, mesh: makeDog(kind) }));
     this.telas = new Telas(this);
     this.setConta(conta);
@@ -121,11 +121,14 @@ export class Lobby {
       const wrap = $(id), paint = () => wrap.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[attr] === read())));
       wrap.querySelectorAll('button').forEach((b) => b.addEventListener('click', tap(() => { write(b.dataset[attr]); paint(); this.onChange(); this.paint(); })));
       paint();
+      return paint;
     };
     seg('diff', 'd', () => s.difficulty, (v) => { s.difficulty = v; });
     seg('modos', 'modo', () => s.modo, (v) => { s.modo = v; });
-    seg('times', 'duo', () => (s.duo ? '1' : '0'), (v) => { s.duo = v === '1'; });
-    $('dupla').addEventListener('click', tap(() => (this.conta.grupo ? this.conta.sairGrupo() : this.telas.abre('amigos'))));
+    if (s.duo != null) { if (s.duo) s.tam = Math.max(2, timeOk(s.tam)); delete s.duo; }
+    s.tam = timeOk(s.tam);
+    this.pintaTimes = seg('times', 'tam', () => String(s.tam), (v) => { s.tam = Number(v); });
+    $('dupla').addEventListener('click', tap(() => this.telas.abre('amigos')));
     $('play').addEventListener('click', tap(() => { if (this.active) this.play(); }));
     $('bCancela').addEventListener('click', tap(() => this.conta.cancela()));
     const view = $('lobbyView');
@@ -159,20 +162,21 @@ export class Lobby {
   async play(skin = null) {
     const s = this.settings, c = this.conta;
     if (this.waiting) return;
-    if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', duo: s.duo, pets: this.pets, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
-    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, duo: s.duo, pets: this.pets, bots: Math.min(23, s.bots) }));
-    if (s.duo && c.grupo && !c.grupo.sou) return this.recado('Quem convidou é que começa a partida');
+    if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, pets: this.pets, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
+    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam: s.tam, pets: this.pets, bots: Math.min(23, s.bots) }));
+    if (s.tam > 1 && c.grupo && !c.grupo.sou) return this.recado('Quem montou o time é que começa a partida');
+    if (s.tam > 1 && c.grupo && c.grupo.membros.length > s.tam) return this.recado(`Seu time tem ${c.grupo.membros.length} pessoas: escolha ${TIMES[c.grupo.membros.length]}`);
     this.waiting = true;
     this.telas.abre(null);
     this.fila({ n: 1, s: null });
     $('fila').classList.remove('hidden');
-    const cfg = await c.procura({ modo: s.modo, duo: s.duo, pets: this.pets });
+    const cfg = await c.procura({ modo: s.modo, tam: s.tam, pets: this.pets });
     this.waiting = false;
     $('fila').classList.add('hidden');
     if (!cfg) return;
     if (this.active) this.onPlay(cfg); else cfg.link?.close();
   }
-  // no duo, quem foi convidado também vê a fila que o parceiro abriu
+  // em time, quem foi convidado também vê a fila que o líder abriu
   fila(f) {
     if (!f) { if (!this.waiting) $('fila').classList.add('hidden'); return; }
     if (!this.waiting && this.conta.grupo && this.active) $('fila').classList.remove('hidden');
@@ -184,10 +188,10 @@ export class Lobby {
   }
   convite(c) {
     const e = $('convite');
-    e.querySelector('span').textContent = `${c.n} te chamou pra dupla`;
+    e.querySelector('span').textContent = `${c.n} te chamou pro time`;
     e.classList.remove('hidden');
     const [sim, nao] = e.querySelectorAll('button'), fim = () => e.classList.add('hidden');
-    sim.onclick = () => { fim(); this.settings.duo = true; this.onChange(); document.querySelectorAll('#times button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.duo === '1'))); this.conta.aceitaConvite(c); this.paint(); };
+    sim.onclick = () => { fim(); if (this.settings.tam < 2) { this.settings.tam = 2; this.onChange(); this.pintaTimes(); } this.conta.aceitaConvite(c); this.paint(); };
     nao.onclick = fim;
     clearTimeout(this.conviteT);
     this.conviteT = setTimeout(fim, 20000);
@@ -212,6 +216,7 @@ export class Lobby {
   paint() {
     if (!this.ready) return;
     const c = this.conta, p = c.perfil, s = this.settings, r = ranqueDe(p.pr), n = nivelDe(p.pr), next = RANQUES[n + 1];
+    c.avisaPets?.(this.pets);
     $('pFace').src = this.portraits[p.skin];
     $('bPerfil').style.setProperty('--tc', r.cor);
     $('bPerfil').style.setProperty('--pc', SKINS.find((k) => k.id === p.skin).ui);
@@ -223,15 +228,18 @@ export class Lobby {
     $('nAmigos').classList.toggle('hidden', !ped);
     $('treino').classList.toggle('hidden', s.modo !== 'treino');
     $('modoTxt').textContent = MODOS[s.modo];
-    const d = $('dupla'), mate = c.grupo?.membros.find((m) => !m.eu);
-    d.classList.toggle('hidden', !s.duo || s.modo === 'treino' || !c.online);
-    d.classList.toggle('ok', !!mate);
-    d.querySelector('img').style.visibility = mate ? '' : 'hidden';
-    if (mate) d.querySelector('img').src = this.portraits[mate.s] || '';
-    d.querySelector('span').textContent = mate ? `${mate.n} · toque para desfazer a dupla` : 'Chamar um amigo pra dupla (sem ele, vai um parceiro da fila ou bot)';
+    const d = $('dupla'), time = c.grupo?.membros.filter((m) => !m.eu) || [];
+    // entrou mais gente: o modo acompanha o tamanho do time
+    if (c.grupo && time.length !== this.eramos) { if (time.length + 1 > s.tam) { s.tam = timeOk(time.length + 1); this.onChange(); this.pintaTimes(); } }
+    this.eramos = time.length;
+    d.classList.toggle('hidden', s.tam < 2 || s.modo === 'treino' || !c.online);
+    d.classList.toggle('ok', !!time.length);
+    d.querySelector('div').replaceChildren(...(time.length ? time : [null]).map((m) => { const i = document.createElement('img'); i.alt = ''; if (m) i.src = this.portraits[m.s] || ''; else i.style.visibility = 'hidden'; return i; }));
+    const falta = s.tam - 1 - time.length;
+    d.querySelector('span').textContent = time.length ? `${time.map((m) => m.n).join(', ')}${falta > 0 ? ` · ${falta === 1 ? 'cabe mais 1' : 'cabem mais ' + falta}` : ' · time completo'}` : `Chamar amigos pro ${TIMES[s.tam].toLowerCase()} (vaga vazia vai para a fila ou bot)`;
     $('rede').className = c.online ? 'on' : '';
     $('rede').textContent = c.tipo === 'servidor' ? 'Online: contra jogadores de verdade' : c.tipo === 'sala' ? 'Sala ao vivo do Claude ligada' : 'Offline: partidas contra bots';
-    this.setMate(mate?.s || null);
+    this.setMates(time.map((m) => m.s));
     this.telas.refaz('loja', 'ranque', 'conta');
   }
 
@@ -265,16 +273,17 @@ export class Lobby {
     this.cheer();
   }
 
-  // parceiro da dupla aparece do lado
-  setMate(id) {
-    if (this.mateId === id) return;
-    this.mateId = id;
-    if (this.mate) { this.scene.remove(this.mate.char.group); this.mate.char.skeleton.dispose(); }
-    this.mate = null;
-    if (!id || !SKINS.some((k) => k.id === id)) return;
-    const char = createCharacter(id, this.decals, { quality: window.__gfx?.lite ? 0.6 : 1, lod: false });
-    this.mate = { char, anim: new Animator(char) };
-    if (this.active) this.scene.add(char.group);
+  // o time aparece junto no palco
+  setMates(ids) {
+    ids = ids.filter((id) => SKINS.some((k) => k.id === id)).slice(0, 3);
+    if (this.mateIds === ids.join()) return;
+    this.mateIds = ids.join();
+    for (const m of this.mates) { this.scene.remove(m.char.group); m.char.skeleton.dispose(); }
+    this.mates = ids.map((id) => {
+      const char = createCharacter(id, this.decals, { quality: window.__gfx?.lite ? 0.6 : 1, lod: false });
+      if (this.active) this.scene.add(char.group);
+      return { char, anim: new Animator(char) };
+    });
   }
 
   placeDogs() {
@@ -297,7 +306,7 @@ export class Lobby {
     $('lobby').classList.remove('hidden');
     this.effects = new Effects(this.scene, this.world.terrain);
     this.view(this.conta.perfil.skin, false);
-    if (this.mate) this.scene.add(this.mate.char.group);
+    for (const m of this.mates) this.scene.add(m.char.group);
     this.placeDogs();
     this.paint();
     this.t = 0;
@@ -313,7 +322,7 @@ export class Lobby {
     $('pause').classList.add('hidden');
     if (this.effects) { this.effects.dispose(); this.effects = null; }
     this.scene.remove(this.current.char.group);
-    if (this.mate) this.scene.remove(this.mate.char.group);
+    for (const m of this.mates) this.scene.remove(m.char.group);
     this.placeDogs();
     this.audio.music(false);
     this.camera.clearViewOffset();
@@ -331,17 +340,18 @@ export class Lobby {
     if (this.emoteT < -5) this.cheer();
     const idle = { mode: 'ground', speed: 0, dirX: 0, dirZ: 1, onGround: true, vy: 0, crouching: false, weapon: null, aiming: false, aimPitch: 0, reload: null };
     current.anim.update(dt, { ...idle, emote, emoteTime: 4.2 - Math.max(0, this.emoteT) });
-    if (this.mate) {
-      this.mate.char.group.position.set(spot.x + 1.15, spot.y, spot.z - 0.55);
-      this.mate.char.group.rotation.y = -0.18;
-      this.mate.anim.update(dt, { ...idle, emote: null, emoteTime: 0 });
-    }
+    this.mates.forEach((m, i) => {
+      const [x, z, r] = [[1.15, -0.55, -0.18], [-1.2, -0.6, 0.18], [2.1, -1.2, -0.3]][i];
+      m.char.group.position.set(spot.x + x, spot.y, spot.z + z);
+      m.char.group.rotation.y = r;
+      m.anim.update(dt, { ...idle, emote: null, emoteTime: 0 });
+    });
 
     const portrait = size.w < size.h, sheet = this.telas.aberta;
     camera.fov = portrait ? 40 : 36;
     camera.aspect = size.w / size.h;
     const sway = Math.sin(this.t * 0.22) * 0.16;
-    let d = this.mate ? 4.7 : 4.1, up = 0;
+    let d = 4.1 + this.mates.length * 0.55, up = 0;
     if (portrait) {
       // o boneco fica entre o título e o nome, sem se esconder atrás dos botões
       const top = 104, bottom = sheet ? size.h * 0.34 - 8 : size.h - $('jogo').offsetHeight - 140;
@@ -354,7 +364,7 @@ export class Lobby {
     this.off += (want - this.off) * Math.min(1, dt * 7);
     $('who').style.left = portrait ? '' : `${Math.round((0.5 - this.off) * 100 - 21)}%`;
     camera.position.set(spot.x + Math.sin(sway) * d, spot.y + 0.98 + d * 0.15 + Math.sin(this.t * 0.4) * 0.04, spot.z + Math.cos(sway) * d);
-    camera.lookAt(spot.x + (this.mate ? 0.35 : 0), spot.y + 0.98, spot.z);
+    camera.lookAt(spot.x + [0, 0.35, 0, 0.35][this.mates.length], spot.y + 0.98, spot.z);
     camera.setViewOffset(size.w, size.h, portrait ? 0 : size.w * this.off, up, size.w, size.h);
     this.effects.update(dt);
     followShadow(this.lights, spot.x, spot.y, spot.z);

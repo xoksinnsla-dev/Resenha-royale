@@ -1,10 +1,10 @@
 // Folhas do lobby: Personagens (loja), Ranqueada, Top, Amigos e Conta.
 import { SKINS } from './characters.js';
 import { POWERS } from './powers.js';
-import { PRECOS, HABILIDADES, RANQUES, nivelDe, limpaNick, RP } from './regras.js';
+import { PRECOS, HABILIDADES, RANQUES, TIMES, nivelDe, limpaNick, RP } from './regras.js';
 
 const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => {
+export const el = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') e.className = v;
@@ -79,7 +79,7 @@ export class Telas {
     const preco = PRECOS[sel], falta = preco - p.rp, tem = c.tem(sel);
     const botao = el('button', { type: 'button', class: 'big', disabled: (tem && p.skin === sel) || (!tem && falta > 0) || !!this.ocupado, onclick: () => this.compra(sel, tem) },
       tem ? (p.skin === sel ? 'EM USO' : 'USAR') : falta > 0 ? `FALTAM ${num(falta)}` : `COMPRAR · ${num(preco)}`);
-    const pets = el('div', { class: 'seg', 'aria-label': 'Pets' }, ...[['petAdm', 'Dog do ADM: mais dano com pouca vida'], ['petOrelha', 'Orelha: salva você uma vez']].map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(l.settings[k] !== false), onclick: () => { this.som(); l.settings[k] = l.settings[k] === false; l.placeDogs(); l.onChange(); this.loja(); } }, t)));
+    const pets = el('div', { class: 'seg', 'aria-label': 'Pets' }, ...[['petAdm', 'Dog do ADM: mais dano com pouca vida'], ['petOrelha', 'Orelha: salva você uma vez']].map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(l.settings[k] !== false), onclick: () => { this.som(); l.settings[k] = l.settings[k] === false; l.placeDogs(); l.onChange(); l.conta.avisaPets?.(l.pets); this.loja(); } }, t)));
     this.poe(grade, el('h4', {}, 'Pets que vão com você'), pets,
       el('div', { id: 'ficha' }, el('b', {}, POWERS[sel].name), el('p', {}, HABILIDADES[sel]),
         el('div', {}, botao, tem ? null : el('button', { type: 'button', class: 'mini', onclick: () => { this.som(); l.play(sel); } }, 'Testar no treino'))));
@@ -132,10 +132,11 @@ export class Telas {
   }
   amigos() {
     const c = this.l.conta, kids = [], bt = (t, k, fn) => el('button', { type: 'button', class: 'mini ' + k, onclick: () => { this.som(); fn(); } }, t);
-    const dupla = c.grupo?.membros.find((m) => !m.eu)?.id;
-    const chama = (a) => (a.id === dupla ? bt('Desfazer', 'nao', () => c.sairGrupo()) : a.on && !a.jogando ? bt('Chamar pra dupla', 'sim', () => { c.convida(a.id); this.l.recado(`Convite enviado para ${a.n}`); }) : null);
+    const time = c.grupo?.membros.filter((m) => !m.eu) || [], junto = new Set(time.map((m) => m.id));
+    const chama = (a) => (junto.has(a.id) ? el('span', { class: 'ok' }, 'no seu time') : a.on && !a.jogando && time.length < 3 ? bt('Chamar pro time', 'sim', () => { c.convida(a.id); this.l.recado(`Convite enviado para ${a.n}`); }) : null);
+    if (time.length) kids.push(el('div', { class: 'convida' }, el('span', {}, `Seu ${TIMES[time.length + 1].toLowerCase()}: você, ${time.map((m) => m.n).join(', ')}`), bt('Sair do time', 'nao', () => { c.sairGrupo(); this.refaz('amigos'); })));
     if (c.tipo === 'local') {
-      kids.push(el('p', {}, 'Amigos, convites e dupla com gente de verdade precisam do jogo online.'), el('p', { class: 'nota' }, 'No site do jogo você adiciona pelo nick, vê quem está online e chama pra dupla. Offline, o duo é com um parceiro bot.'));
+      kids.push(el('p', {}, 'Amigos, convites e time com gente de verdade precisam do jogo online.'), el('p', { class: 'nota' }, 'No site do jogo você adiciona pelo nick, vê quem está online e chama pro time. Offline, seu time é completado com bots.'));
     } else if (c.tipo === 'sala') {
       kids.push(el('h4', {}, c.amigos.length ? 'Com o jogo aberto agora' : 'Ninguém mais com o jogo aberto agora'), el('div', { class: 'lista' }, ...c.amigos.map((a) => this.amigosLinha(a, chama(a)))),
         el('div', { class: 'convida' }, el('span', {}, 'Convidar alguém para este jogo:'), document.createElement('claude-share')),
@@ -166,7 +167,7 @@ export class Telas {
         const vai = (f) => async () => { this.som(); const r = await c[f](limpaNick(n.value || p.nick), s.value); s.value = ''; this.l.recado(r.erro || (f === 'cria' ? 'Conta criada: seu progresso está salvo' : 'Bem-vindo de volta!')); if (!r.erro) { document.activeElement?.blur?.(); this.conta(); this.l.view(c.perfil.skin, false); } };
         kids.push(el('h4', {}, 'Entre para salvar seu progresso'), this.botoesLogin(c), el('h4', {}, 'Ou crie uma conta com senha'), el('div', { class: 'form' }, n, s, el('button', { type: 'button', class: 'mini sim', onclick: vai('cria') }, 'Criar conta'), el('button', { type: 'button', class: 'mini', onclick: vai('entraConta') }, 'Já tenho conta')),
           el('p', { class: 'nota' }, 'Não pedimos e-mail, então não dá para recuperar a senha: guarde bem.'));
-      } else kids.push(el('p', { class: 'ok' }, 'Conta ligada' + (c.ligados.length ? ': ' + c.ligados.map((x) => LOGINS[x] || 'senha').join(', ') : '')), this.botoesLogin(c), el('button', { type: 'button', class: 'mini nao', onclick: async () => { this.som(); await c.sai(); this.conta(); this.l.view(c.perfil.skin, false); } }, 'Sair da conta'));
+      } else kids.push(el('p', { class: 'ok' }, 'Conta ligada' + (c.ligados.length ? ': ' + c.ligados.map((x) => LOGINS[x] || 'senha').join(', ') : '')), this.botoesLogin(c), this.dono(c), el('button', { type: 'button', class: 'mini nao', onclick: async () => { this.som(); await c.sai(); this.conta(); this.l.view(c.perfil.skin, false); } }, 'Sair da conta'));
     } else kids.push(el('h4', {}, 'Entrar com'), this.botoesLogin(c), el('p', { class: 'nota' }, 'Google, Epic Games e conta com senha funcionam no site do jogo. Aqui o progresso fica salvo neste aparelho.'));
     kids.push(el('h4', {}, 'Suas partidas'), el('div', { class: 'stats' }, ...[[p.partidas, 'partidas'], [p.vitorias, 'vitórias'], [p.abates, 'abates'], [p.melhor ? '#' + p.melhor : '—', 'melhor']].map(([v, t]) => el('div', {}, el('b', {}, String(v)), t))),
       c.tipo === 'servidor' ? el('div', { class: 'busca' }, el('a', { href: '/privacidade.html', class: 'nota' }, 'O que o jogo guarda sobre você'), el('button', { type: 'button', class: 'mini nao', onclick: async (e) => {
@@ -177,6 +178,15 @@ export class Telas {
       } }, 'Apagar conta')) : null,
       el('p', { class: 'nota' }, 'Fan game não oficial, feito para a resenha. Sem ligação com os criadores nem com as marcas citadas.'));
     this.poe(...kids);
+  }
+  // entrada do dono do jogo: a chave secreta fica na Cloudflare e o servidor confere
+  dono(c) {
+    if (c.adm) return el('p', { class: 'ok' }, 'Você é o ADM: use a coroa ADM no topo do lobby e dentro da partida.');
+    if (!this.pedeChave) return el('button', { type: 'button', class: 'mini', onclick: () => { this.som(); this.pedeChave = true; this.conta(); } }, 'Sou o dono do jogo');
+    const s = el('input', { type: 'password', maxlength: '200', placeholder: 'chave de ADM', autocomplete: 'off' });
+    const vai = async () => { const v = s.value; if (!v) return; s.value = ''; s.blur(); const r = await c.viraAdm(v); this.l.recado(r.erro || 'Pronto: você é o ADM!'); if (!r.erro) { this.pedeChave = false; this.l.audio.victory(); this.conta(); } };
+    s.addEventListener('keydown', (e) => { if (e.key === 'Enter') vai(); });
+    return el('div', { class: 'busca' }, s, el('button', { type: 'button', class: 'mini sim', onclick: () => { this.som(); vai(); } }, 'Entrar como ADM'));
   }
   botoesLogin(c) {
     return el('div', { class: 'lig' }, ...Object.entries(LOGINS).map(([k, t]) => {

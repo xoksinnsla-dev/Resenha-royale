@@ -1,6 +1,11 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 8;
+export const VERSAO = 9;
 export const VAGAS = 24;
+// tamanho do time: 1 solo, 2 duo, 3 trio, 4 squad
+export const TIMES = ['', 'Solo', 'Duo', 'Trio', 'Squad'];
+export const NOME_TIME = ['', 'jogador', 'dupla', 'trio', 'squad'];
+export const NOME_TIMES = ['', 'jogadores', 'duplas', 'trios', 'squads'];
+export const timeOk = (n) => Math.max(1, Math.min(4, Number(n) | 0 || 1));
 
 // quanto melhor a habilidade, mais caro; o Enaldinho é de graça e já vem com todo mundo
 export const PRECOS = {
@@ -77,9 +82,20 @@ export function sorteio(seed) {
 
 export const NOMES_BOTS = ['Zé Pipoca', 'Mandrake77', 'PastelDeFlango', 'TiagãoDoGás', 'NinjaDoBairro', 'Capivara_GG', 'Juninho.zs', 'ManaBela', 'Biscoito', 'SrCoxinha', 'VóDoGuaraná', 'LuanMiraTorta', 'Gabs2k', 'PedrinXD', 'Marcão_OP', 'TiaDoPavê', 'CaioPlays', 'DudaSniper', 'LipeDaQuebrada', 'PudimNervoso', 'BrunãoDoGrau', 'NatResenha', 'Xaulin', 'ReiDoPão', 'Fê_Turbo', 'Dona_Lurdes', 'Kauê.exe', 'PipaNoAlto', 'Sofi_Raio', 'Cabelin'];
 
+// grupo maior primeiro; cada um entra no primeiro time em que couber inteiro
+function juntaTimes(grupos, tam) {
+  const times = [];
+  for (const g of grupos.map((x) => x.slice(0, tam)).sort((a, b) => b.length - a.length)) {
+    const t = times.find((x) => x.length + g.length <= tam);
+    if (t) t.push(...g); else times.push([...g]);
+  }
+  return times.sort((a, b) => b.length - a.length);
+}
+export const cabem = (grupos, tam) => juntaTimes(grupos, tam).length * tam <= VAGAS;
+
 // grupos: [[{n, s, p}], [{...}, {...}]] — cada grupo joga junto. Devolve a lista de quem entra, na mesma ordem para todos.
-// cada um: n nome, s skin, h é gente, t time, p pets
-export function montaElenco(grupos, { total = VAGAS, duo = false, seed = 1 } = {}) {
+// cada um: n nome, s skin, h é gente, t time, p pets. Quem veio sozinho completa os times; bots ocupam o resto.
+export function montaElenco(grupos, { total = VAGAS, tam = 1, seed = 1 } = {}) {
   const R = sorteio(seed ^ 0x5e5e), nomes = NOMES_BOTS.slice();
   for (let i = nomes.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [nomes[i], nomes[j]] = [nomes[j], nomes[i]]; }
   const usados = new Set(grupos.flat().map((g) => g.n));
@@ -89,22 +105,40 @@ export function montaElenco(grupos, { total = VAGAS, duo = false, seed = 1 } = {
     if (usados.has(n)) n = nomes[k++ % nomes.length];
     return { n, s: TODOS[(R() * TODOS.length) | 0], h: 0, t, p: 0 };
   };
+  const times = juntaTimes(grupos, tam);
   const lista = [];
-  if (!duo) {
-    for (const g of grupos) for (const j of g) lista.push({ ...j, h: 1, t: lista.length });
-    while (lista.length < total) lista.push(bot(lista.length));
-    return lista;
-  }
-  const pares = grupos.filter((g) => g.length > 1).map((g) => g.slice(0, 2)), soltos = grupos.filter((g) => g.length === 1).flat();
-  while (soltos.length) pares.push(soltos.splice(0, 2));
-  for (const par of pares) {
-    const t = lista.length / 2;
-    for (const j of par) lista.push({ ...j, h: 1, t });
-    if (par.length < 2) lista.push(bot(t));
-  }
-  while (lista.length < total) lista.push(bot((lista.length / 2) | 0));
+  times.forEach((g, t) => { for (const j of g) lista.push({ ...j, h: 1, t }); while (lista.length < (t + 1) * tam) lista.push(bot(t)); });
+  while (lista.length < Math.ceil(total / tam) * tam) lista.push(bot((lista.length / tam) | 0));
   return lista;
 }
+
+// ---------------------------------------------------------------- painel do ADM
+// o servidor confere cada pedido com estas listas antes de mandar para alguém
+export const ARMAS = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper'];
+export const CURAS = ['coxinha', 'marmita', 'guarana', 'choco'];
+export const MIMOS = { kit: 'Kit lendário completo', municao: 'Munição cheia', curas: 'Curas cheias', vida: 'Vida cheia', escudo: 'Escudo cheio', hab: 'Habilidade pronta', parede: '+3 paredes', levanta: 'Levantar do chão' };
+export const PODERES = { imortal: 'Imortal', turbo: 'Super velocidade', pulao: 'Super pulo', infinita: 'Munição infinita', sempre: 'Habilidade sem espera' };
+export function mimoOk(x) {
+  if (!x || typeof x !== 'object') return null;
+  if (x.k === 'arma' && ARMAS.includes(x.t)) return { k: 'arma', t: x.t, r: Math.max(0, Math.min(3, x.r | 0)) };
+  if (x.k === 'cura' && CURAS.includes(x.t)) return { k: 'cura', t: x.t };
+  if (x.k === 'poder' && Object.hasOwn(PODERES, x.t)) return { k: 'poder', t: x.t, on: x.on ? 1 : 0 };
+  if (Object.hasOwn(MIMOS, x.k)) return { k: x.k };
+  return null;
+}
+// eventos ao vivo do Admin Abuse. seg 0: acontece na hora; fixo: duração que não muda
+export const EVENTOS = {
+  festa: { nome: 'Festa na resenha', txt: 'Som na caixa e confete na ilha inteira', cor: '#ff5dc8' },
+  lua: { nome: 'Gravidade da lua', txt: 'Pulem muito mais alto', cor: '#9fd0ff' },
+  turbo: { nome: 'Todo mundo turbo', txt: 'Todos correm bem mais rápido', cor: '#ffd23f' },
+  infinita: { nome: 'Munição infinita', txt: 'Ninguém precisa recarregar', cor: '#ff8c42' },
+  cabecao: { nome: 'Modo cabeção', txt: 'Todo mundo de cabeça gigante', cor: '#62f08a' },
+  apagao: { nome: 'Apagão', txt: 'Só dá para ver de perto', cor: '#8d7bff' },
+  itens: { nome: 'Chuva de itens', txt: 'Armas e curas caindo do céu', cor: '#3fe08f' },
+  meteoro: { nome: 'Chuva de meteoros', txt: 'Saia de cima dos círculos vermelhos', cor: '#ff5d4a' },
+  danca: { nome: 'Todo mundo dança', txt: 'Ninguém atira, só samba', cor: '#ff9df0', fixo: 8 },
+  cura: { nome: 'Cura geral', txt: 'Vida e escudo cheios para todos', cor: '#7dffb2', fixo: 0 },
+};
 
 // apelido curto, sem controle, sem espaço sobrando e sem marcação
 export function limpaNick(s) {

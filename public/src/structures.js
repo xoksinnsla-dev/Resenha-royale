@@ -28,6 +28,7 @@ export class Builder {
   range(a, b) { return a + (b - a) * this.R(); }
   // vegetação instanciada (tronco vira colisor)
   plant(type, x, z, s = 1, ry = null, y = null) {
+    if (this.perto?.(x, z)) return;
     if (y === null) y = this.ground(x, z);
     this.plants.push({ type, x, y, z, s, ry: ry ?? this.R() * Math.PI * 2 });
     const trunk = type.startsWith('tree') || type === 'palm' ? 0.34 : type.startsWith('rock') ? this.models.info(type).size[0] * 0.36 : 0;
@@ -70,7 +71,8 @@ export class Builder {
   frame(x, y, z, r = 0) { return new Frame(this, x, y, z, r); }
 
   loot(x, y, z) { this.loots.push({ x, y, z }); }
-  chest(x, y, z, ry = 0) { this.chests.push({ x, y, z, ry }); this.col.add(x - 0.55, y, z - 0.45, x + 0.55, y + 0.75, z + 0.45, { chest: true }); }
+  // o lugar final e o colisor saem de arrumaBaus, quando o cenário já está de pé
+  chest(x, y, z, ry = 0) { this.chests.push({ x, y, z, ry }); }
 
   sign(text, x, y, z, ry, w = 4, h = 1, bg = '#2b2d5c', fg = '#ffd93d') {
     const cv = document.createElement('canvas');

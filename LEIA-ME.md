@@ -36,6 +36,14 @@ Na Cloudflare: Workers → `resenha-royale` → Settings → Variables and Secre
 
 O Google pede um link de privacidade: use `https://SEU-SITE/privacidade.html`.
 
+## Virar o ADM do jogo
+
+1. Crie sua conta com nick e senha dentro do jogo.
+2. Na Cloudflare: Workers → `resenha-royale` → Settings → Variables and Secrets → Add. Tipo **Secret**, nome `ADM_CHAVE`, e no valor uma senha inventada por você, com 10 ou mais letras e números. Salve com **Deploy**.
+3. No jogo: Conta → **Sou o dono do jogo** → digite essa mesma senha.
+
+Só uma conta é ADM por vez. Não conte a chave para ninguém. Se ela vazar, troque o valor na Cloudflare: o ADM antigo perde o acesso na hora e você entra com a nova.
+
 ## Quanto aguenta de graça
 
 O plano grátis da Cloudflare dá perto de 150 partidas online de 10 minutos por dia, somando os jogadores (uma partida com 5 pessoas gasta como 5). Treino e partida sem internet não gastam nada. Se o limite do dia acabar, o online volta às 21h de Brasília e, até lá, o jogo segue contra bots. No plano pago, a partir de US$ 5 por mês, não há essa parada: o que passar do incluído é cobrado à parte.

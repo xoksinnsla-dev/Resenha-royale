@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
-const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null };
+const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null };
 const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x']); // guardados para quem reconectar
 const GRACA = 8000, MUDO = 2600, MUDO_LONGO = 15000, CHEGAR = 14000;
 
@@ -84,6 +84,7 @@ export class Partida extends DurableObject {
       if (!Array.isArray(ev) || !(ev[0] in DONO)) continue;
       const k = ev[0], d = DONO[k];
       if (d != null && (!idx(ev[d]) || m.donos[ev[d]] !== eu)) continue;
+      if (k === 'm' && eu !== Math.min(...m.donos.filter((x) => x >= 0))) continue; // meteoro: só de quem cuida da ilha
       if (k === 'd' || k === 'r') { // só interessa ao dono de quem recebe
         const para = idx(ev[1]) ? m.donos[ev[1]] : -1;
         if (para >= 0 && para !== eu) so.set(para, [...(so.get(para) || []), ev]);
@@ -128,13 +129,15 @@ export class Partida extends DurableObject {
     this.con.delete(i);
     try { c?.ws?.close(1000); } catch { /* já fechou */ }
     if (m.donos[i] !== i) return;
-    // largou antes do fim: vale a colocação de agora (se morreu e o parceiro é gente, espera a dupla terminar)
+    // largou antes do fim: vale a colocação de agora (se morreu e alguém do time é gente, espera o time terminar)
     const par = m.elenco.some((e, k) => k !== i && e.h && e.t === m.elenco[i].t && m.donos[k] === k);
     if (!veio) m.pago.add(i);
     else if (!m.pago.has(i) && (m.vivo[i] || !par)) { m.pago.add(i); (this.pend ||= []).push({ i, uid: m.elenco[i].uid, win: false, place: this.times().size, teams: new Set(m.elenco.map((e) => e.t)).size, kills: m.abates[i], modo: m.modo, vale: true }); this.paga(); }
     this.hub().livre(m.elenco[i].uid, m.id).catch(() => {});
     this.herda(i);
   }
+  // chamado pelo ADM
+  async expulsa(uid) { const i = this.m ? this.m.elenco.findIndex((e) => e.h && e.uid === uid) : -1; if (i >= 0) this.sai(i); }
   herda(i) {
     const agora = Date.now(), vivos = [...this.con].filter(([k, c]) => k !== i && c.ws && this.m.donos[k] === k).sort((a, b) => (agora - a[1].visto > 1200) - (agora - b[1].visto > 1200) || a[0] - b[0]);
     this.passa(i, vivos.length ? vivos[0][0] : -1);

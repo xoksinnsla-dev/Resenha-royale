@@ -186,8 +186,9 @@ export class BotBrain {
       if (t && this.visible && td < 9) a.healing = null;
       else { this.state = 'heal'; return; }
     }
-    // duo: levantar o parceiro vem antes de quase tudo
-    const mate = game.duo ? game.mates(a).find((o) => o.alive) : null, md = mate ? Math.hypot(mate.pos.x - a.pos.x, mate.pos.z - a.pos.z) : 0;
+    // em time: levantar quem caiu vem antes de quase tudo (só um vai: o mais perto)
+    const caido = game.duo ? game.mates(a).filter((o) => o.alive && o.down && !game.mates(o).some((m) => m !== a && m.alive && !m.down && !m.human && m.pos.distanceToSquared(o.pos) < a.pos.distanceToSquared(o.pos))) : [];
+    const mate = caido[0] || (game.duo ? game.mates(a).find((o) => o.alive && o.human) || game.mates(a).find((o) => o.alive) : null), md = mate ? Math.hypot(mate.pos.x - a.pos.x, mate.pos.z - a.pos.z) : 0;
     if (mate?.down && !(t && this.visible && td < 16)) {
       if (md < 1.7) { if (!a.reviving) game.help(a, mate); this.state = 'revive'; this.goal = null; }
       else this.setGoal(mate.pos.x, mate.pos.z, 'revive');

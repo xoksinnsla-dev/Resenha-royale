@@ -1,7 +1,7 @@
 // Liga a partida à rede: manda o que é deste aparelho e mostra, sem tranco, o que vem dos outros.
 // Cada pessoa manda no próprio personagem; os bots são de um aparelho só (o "dono"), escolhido pelo servidor.
 import * as THREE from 'three';
-import { WEAPONS } from './config.js';
+import { WEAPONS, ITEMS, AMMO } from './config.js';
 import { ghostShot } from './actor.js';
 
 const TYPES = Object.keys(WEAPONS);
@@ -196,7 +196,7 @@ export class Sync {
     } else if (a.cur >= 0) { a.cur = -1; a.refreshMesh(); }
     if (w & 32 && a.weapon) a.reloadT = Math.min(a.def.reload, (a.reloadT ?? 0) + dt); else a.reloadT = null;
     a.healing = w & 64 ? a.healing || { kind: 'coxinha', t: 0, dur: 9 } : null;
-    if (w & 128) { const who = this.game.mates(a)[0]; if (who) { a.reviving ||= { who, t: 0 }; a.reviving.t += dt; } } else a.reviving = null;
+    if (w & 128) { const who = this.game.mates(a).filter((m) => m.alive && m.down).sort((m, n) => m.pos.distanceToSquared(a.pos) - n.pos.distanceToSquared(a.pos))[0]; if (who) { a.reviving ||= { who, t: 0 }; a.reviving.t += dt; } } else a.reviving = null;
   }
 
   setMode(a, m, vid, now) {
@@ -237,7 +237,10 @@ export class Sync {
     else if (k === 'r') { if (a && !a.remote) a.getUp(); }
     else if (k === 'o') { const c = g.loot.chests[ev[1]]; if (c) g.loot.openChest(c, true); }
     else if (k === 't') g.loot.taken(ev[2], ev[3]);
-    else if (k === 'i') { if (!g.loot.byId.has(ev[1]) && WEAPONS[ev[2]]) g.loot.add('weapon', ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], toss: [ev[8], ev[9], 3] }); }
+    else if (k === 'i') { 
+      const kind = ev[10] || 'weapon';
+      if (!g.loot.byId.has(ev[1]) && (kind === 'weapon' ? WEAPONS : kind === 'item' ? ITEMS : AMMO)[ev[2]]) g.loot.add(kind, ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], ...(ev[11] ? { queda: Math.min(40, ev[11]) } : { toss: [ev[8], ev[9], 3] }) });
+    } else if (k === 'm') g.ev.cai(ev[1], ev[2]);
     else if (k === 'w') { if (a?.remote) g.powers.buildWall(a, ev[2], ev[3], ev[4], ev[5], ev[6]); }
     else if (k === 'h') { const w = g.powers.walls.find((x) => x.id === ev[1]); if (w) g.powers.hitWall(w, ev[2], true); }
     else if (k === 'p') { if (a?.remote) g.powers.replay(a, ev[2]); }

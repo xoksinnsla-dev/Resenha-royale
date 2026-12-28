@@ -4,6 +4,7 @@ import { Terrain } from './terrain.js';
 import { Colliders } from './collision.js';
 import { Builder, CHUNK } from './structures.js';
 import * as P from './pois.js';
+import { arrumaBaus } from './baus.js';
 import { scatter, buildVegetation } from './vegetation.js';
 import { makeSky, makeWater, HORIZON, SUN_DIR, WIND } from './environment.js';
 import { NavGrid } from './nav.js';
@@ -71,6 +72,9 @@ export async function buildWorld(models, quality, progress = () => {}) {
   P.torre(B);
   P.sapazana(B);
   P.extras(B);
+  const tb = performance.now();
+  arrumaBaus(B);
+  window.__baus = { ms: performance.now() - tb, l: B.chests };
   progress(0.45, 'Plantando a floresta…');
   await nextFrame();
   scatter(B);

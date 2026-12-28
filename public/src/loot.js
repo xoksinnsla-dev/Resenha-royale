@@ -81,7 +81,7 @@ export class Loot {
     this.chestLid.instanceMatrix.needsUpdate = true;
   }
 
-  add(kind, type, x, y, z, { rarity = 0, amount, mag, toss, id } = {}) {
+  add(kind, type, x, y, z, { rarity = 0, amount, mag, toss, id, queda } = {}) {
     if (amount == null) amount = kind === 'ammo' ? AMMO[type].pack : 1;
     const it = { id: id || `p${this.game.player?.id ?? 0}-${this.count++}`, kind, type, rarity, amount, mag, x, y, z, alive: true, spin: Math.random() * 6, vx: 0, vy: 0, vz: 0, floor: y, air: false };
     if (toss) {
@@ -89,6 +89,7 @@ export class Loot {
       it.y = y + 0.4;
       it.pickAt = this.game.time + 0.45;
     }
+    if (queda) { it.air = true; it.y = y + queda; it.vy = -3; it.pickAt = this.game.time + 0.5; } // chuva de itens
     this.items.push(it);
     this.byId.set(it.id, it);
     return it;

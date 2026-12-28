@@ -14,12 +14,13 @@ import { SETTINGS, DIFFICULTY } from './config.js';
 import { abreConta } from './conta.js';
 import { emblema } from './telas.js';
 import { RANQUES, nivelDe } from './regras.js';
+import { Adm } from './adm.js';
 
 const $ = (id) => document.getElementById(id);
 const PIXELS = [1, 1.25, 1.75];
 const VIEW = [170, 220, 290];
 const HELP_PC = 'WASD anda · Shift corre · Espaço pula · C agacha · Mouse mira e atira (botão direito aproxima) · R recarrega · E pega e abre baú · Q cura · T troca a cura · 1 a 4 trocam de arma · 5 soco · G habilidade · V parede · E entra e sai de carro, moto e lançador (Espaço freia) · E também levanta o parceiro caído · M mapa · B dança · Esc pausa. Se o mouse não travar, leve o cursor até a borda para girar.';
-const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. No duo, chegue perto do parceiro caído e toque em LEVANTAR. Toque no minimapa para abrir o mapa e nas armas para trocar.';
+const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. Em time, chegue perto de quem caiu e toque em LEVANTAR. Toque no minimapa para abrir o mapa e nas armas para trocar.';
 
 const get = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); return localStorage.getItem(k) === String(v); } catch { return false; } };
@@ -136,6 +137,14 @@ async function boot(data = {}) {
   const lobby = new Lobby({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, onPlay: (cfg) => startMatch(cfg), onChange: persist });
   // dentro do Claude, a sala ao vivo pode chegar depois: o lobby passa a ser online na hora
   conta.chegando?.then((c) => { if (c) { conta = c; lobby.setConta(c); } });
+
+  // eventos ao vivo e presentes do ADM chegam pela conexão do lobby, mesmo no meio da partida
+  conta.on('abuse', (m) => game.ev.recebe(m)).on('dar', (m) => game.ev.da(m.x)).on('tira', (m) => { if (state === 'match') goHome(); lobby.conta.cancela(); lobby.recado(m.x); });
+  if (conta.tipo === 'servidor') new Adm({
+    conta, portraits: images.portraits, icons: images.icons, ev: game.ev, audio,
+    abriu: () => { if (state === 'match') { input.enabled = false; input.reset(); hud.syncToggles(); input.unlock(); } },
+    fechou: () => { if (state === 'match' && !paused) { input.reset(); input.enabled = true; if (!input.touch && !game.over) input.lock(); } },
+  });
 
   // ---------- tamanho da tela ----------
   function pixels() {
@@ -273,7 +282,7 @@ async function boot(data = {}) {
     input.enabled = true;
     if (!input.touch && !game.over) input.lock();
   }
-  input.onLockLost = () => { if (state === 'match' && !paused && !game.over && !hud.mapOpen) openMenu(); };
+  input.onLockLost = () => { if (state === 'match' && !paused && !game.over && !hud.mapOpen && $('adm').classList.contains('hidden')) openMenu(); };
   addEventListener('keydown', (e) => {
     if (paused && (e.code === 'KeyP' || e.code === 'Escape') && performance.now() - pausedAt > 300) closeMenu();
   });
@@ -337,7 +346,7 @@ async function boot(data = {}) {
     last = now;
     const dt = Math.min(0.05, raw);
     time += dt;
-    if (state === 'lobby') lobby.update(dt, size);
+    if (state === 'lobby') { lobby.update(dt, size); game.ev.update(dt); }
     else if (state === 'match') {
       if (input.take('pause') && !paused) openMenu();
       if (input.take('map') && !paused) hud.toggleMap();

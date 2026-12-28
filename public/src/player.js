@@ -171,7 +171,7 @@ export class PlayerCtl {
 
   nextSpectate() {
     let list = this.game.actors.filter((o) => o.alive && o !== this.a);
-    if (!this.game.over && list.some((o) => o.team === this.a.team)) list = list.filter((o) => o.team === this.a.team); // no duo, acompanha o parceiro
+    if (!this.game.over && list.some((o) => o.team === this.a.team)) list = list.filter((o) => o.team === this.a.team); // em time, acompanha quem sobrou
     if (!list.length) return;
     const i = list.indexOf(this.spectate);
     this.spectate = list[(i + 1) % list.length];
@@ -211,7 +211,7 @@ export class PlayerCtl {
 
     if (game.victory) {
       this.victoryT += dt;
-      const st = a.alive ? a : game.actors.find((o) => o.alive && o.team === a.team) || a; // no duo, o parceiro pode ter vencido por você
+      const st = a.alive ? a : game.actors.find((o) => o.alive && o.team === a.team) || a; // o time pode ter vencido por você
       const ang = st.yaw + Math.sin(this.victoryT * 0.35) * 0.9;
       _p.set(st.pos.x + Math.sin(ang) * 3.4, st.pos.y + 1.55, st.pos.z + Math.cos(ang) * 3.4);
       camera.position.lerp(_p, Math.min(1, dt * 3));

@@ -41,7 +41,7 @@ export const ZONES = [
 ];
 export const ZONE_START = 420;
 
-// duo: quem cai fica de joelhos até o parceiro levantar
+// em time: quem cai fica de joelhos até o parceiro levantar
 export const DOWN = { bleed: 2.2, revive: 3.5, hp: 30, speed: 1.15 };
 
 export const DIFFICULTY = {
@@ -52,5 +52,5 @@ export const DIFFICULTY = {
 
 export const SETTINGS = {
   difficulty: 'medio', bots: 23, quality: -1, sens: 1, sound: true, music: true,
-  petAdm: true, petOrelha: true, modo: 'casual', duo: false,
+  petAdm: true, petOrelha: true, modo: 'casual', tam: 1,
 };

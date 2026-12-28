@@ -1,6 +1,6 @@
 // Contas, amigos, dupla, fila e prêmios. Uma única "mesa" para o site inteiro, com banco próprio.
 import { DurableObject } from 'cloudflare:workers';
-import { PRECOS, INICIAL, VAGAS, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
+import { PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
 
 const DIA = 86400e3, ANO = 365 * DIA;
 const json = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
@@ -31,18 +31,28 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS amigos (a TEXT, b TEXT, ok INTEGER, PRIMARY KEY (a, b));
       CREATE INDEX IF NOT EXISTS pedido_para ON amigos (b, ok);
       CREATE TABLE IF NOT EXISTS estados (estado TEXT PRIMARY KEY, dados TEXT, vence INTEGER);
+      CREATE TABLE IF NOT EXISTS ajustes (k TEXT PRIMARY KEY, v TEXT);
+      CREATE TABLE IF NOT EXISTS banidos (jogador TEXT PRIMARY KEY, ate INTEGER);
     `);
+    this.eventos = new Map(Object.entries(this.ajuste('eventos') || {}));
+    this.dobro = this.ajuste('dobro') || 0;
+    // o ADM vale enquanto a chave secreta do site for a mesma que ele usou para entrar
+    ctx.blockConcurrencyWhile(async () => { this.marca = env.ADM_CHAVE ? await sha('adm:' + env.ADM_CHAVE) : null; });
     this.fila = new Map();
     this.tentativas = new Map();
     this.faxina = 0;
   }
 
+  ajuste(k) { const r = this.um('SELECT v FROM ajustes WHERE k = ?', k); return r ? JSON.parse(r.v) : null; }
+  guarda(k, v) { this.sql.exec('INSERT OR REPLACE INTO ajustes (k, v) VALUES (?, ?)', k, JSON.stringify(v)); }
+  ehAdm(id) { const a = this.ajuste('adm'); return !!(this.marca && a && a.id === id && a.marca === this.marca); }
+  banido(id) { const b = this.um('SELECT ate FROM banidos WHERE jogador = ?', id); return b && b.ate > Date.now() ? b.ate : 0; }
   um(q, ...p) { return this.sql.exec(q, ...p).toArray()[0] || null; }
   jogador(id) { return this.um('SELECT * FROM jogadores WHERE id = ?', id); }
   perfil(j) { return { nick: j.nick, rp: j.rp, total: j.total, pr: j.pr, skins: JSON.parse(j.skins), skin: j.skin, partidas: j.partidas, vitorias: j.vitorias, abates: j.abates, melhor: j.melhor }; }
   ficha(j) {
     const lig = this.sql.exec('SELECT tipo FROM logins WHERE jogador = ?', j.id).toArray().map((x) => x.tipo);
-    return { id: j.id, convidado: !j.senha && !lig.length, ligados: j.senha ? ['senha', ...lig] : lig, perfil: this.perfil(j) };
+    return { id: j.id, convidado: !j.senha && !lig.length, ligados: j.senha ? ['senha', ...lig] : lig, perfil: this.perfil(j), ...(this.ehAdm(j.id) ? { adm: true } : {}) };
   }
   // trava simples contra tentativa em massa
   folga(chave, max, janela = 600e3) {
@@ -99,10 +109,12 @@ export class Hub extends DurableObject {
       if (rota === '/api/conta') return await this.conta(req, j, c, ip);
       if (rota === '/api/entrar') return await this.entrar(req, j, c, ip);
       if (rota === '/api/sair') { const n = this.novo(''); return json(this.ficha(n), await this.abreSessao(req, n.id)); }
+      if (rota === '/api/adm') return await this.viraAdm(j, c, ip);
       if (rota === '/api/apagar') {
         for (const w of this.ctx.getWebSockets(j.id)) { try { w.close(4000, 'conta apagada'); } catch { /* já fechou */ } }
         this.sql.exec('DELETE FROM amigos WHERE a = ? OR b = ?', j.id, j.id);
         this.sql.exec('DELETE FROM logins WHERE jogador = ?', j.id);
+        if (!this.banido(j.id)) this.sql.exec('DELETE FROM banidos WHERE jogador = ?', j.id);
         this.sql.exec('DELETE FROM sessoes WHERE jogador = ?', j.id);
         this.sql.exec('DELETE FROM jogadores WHERE id = ?', j.id);
         const n = this.novo('');
@@ -132,6 +144,7 @@ export class Hub extends DurableObject {
     const n = limpaNick(nick);
     if (n.length < 2) return { erro: 'Nick muito curto' };
     if (n === j.nick) return this.ficha(j);
+    if (/(^|[^a-z])[a4]dm(in|inistrador)?([^a-z]|$)/i.test(n) && !this.ehAdm(j.id)) return { erro: 'Esse nick é só do dono do jogo' };
     const o = this.um('SELECT id FROM jogadores WHERE chave = ?', chaveDe(n));
     if (o && o.id !== j.id) return { erro: 'Esse nick já tem dono' };
     this.sql.exec('UPDATE jogadores SET nick = ?, chave = ? WHERE id = ?', n, chaveDe(n), j.id);
@@ -172,6 +185,20 @@ export class Hub extends DurableObject {
     let dif = veio.length ^ certo.length; for (let i = 0; i < certo.length; i++) dif |= veio.charCodeAt(i) ^ certo.charCodeAt(i);
     if (dif) return json({ erro: 'Nick ou senha não conferem' });
     return json(this.ficha(o), await this.abreSessao(req, o.id));
+  }
+  // vira o dono do painel: precisa de conta (não pode ser convidado) e da chave secreta guardada na Cloudflare
+  async viraAdm(j, c, ip) {
+    if (!this.env.ADM_CHAVE) return json({ erro: 'A chave de ADM ainda não foi criada na Cloudflare' });
+    if (this.env.ADM_CHAVE.length < 10) return json({ erro: 'A chave de ADM da Cloudflare é curta: use 10 ou mais letras e números' });
+    if (this.ficha(j).convidado) return json({ erro: 'Crie sua conta com senha primeiro' });
+    if (!this.folga('adm' + ip, 6, 3600e3) || !this.folga('adm', 40, 3600e3)) return json({ erro: 'Muitas tentativas. Espere uma hora.' });
+    const veio = await sha('adm:' + String(c.chave || '').trim().slice(0, 200));
+    let dif = 0; for (let i = 0; i < 64; i++) dif |= veio.charCodeAt(i) ^ this.marca.charCodeAt(i);
+    if (dif) return json({ erro: 'Chave errada' });
+    const antes = this.ajuste('adm')?.id;
+    this.guarda('adm', { id: j.id, marca: this.marca });
+    if (antes && antes !== j.id && this.jogador(antes)) this.manda(antes, { t: 'perfil', d: this.ficha(this.jogador(antes)) }); // só existe um ADM
+    return json(this.ficha(j));
   }
   top(por, eu) {
     const t = Date.now(), k = (this.listas ||= {});
@@ -220,12 +247,15 @@ export class Hub extends DurableObject {
     if (req.headers.get('upgrade') !== 'websocket') return json({ erro: 'Só conexão ao vivo' });
     const j = await this.quem(req);
     if (!j) return new Response('sem sessão', { status: 401 });
+    const ban = this.banido(j.id);
     for (const w of this.ctx.getWebSockets(j.id)) { try { w.close(4000, 'outra aba'); } catch { /* já fechou */ } }
     const { 0: cli, 1: ws } = new WebSocketPair();
     this.ctx.acceptWebSocket(ws, [j.id]);
     ws.serializeAttachment({ id: j.id, g: null, l: false, m: null, p: 3 });
+    if (ban) this.manda(j.id, { t: 'aviso', x: this.textoBan(ban) });
     this.mandaAmigos(j.id);
     this.avisaAmigos(j.id);
+    for (const e of this.ativos()) this.manda(j.id, { t: 'abuse', ...e, volta: 1 });
     return new Response(null, { status: 101, webSocket: cli });
   }
   sock(id) { return this.ctx.getWebSockets(id).find((w) => w.readyState === 1) || null; }
@@ -245,7 +275,7 @@ export class Hub extends DurableObject {
   avisaAmigos(id) { for (const { b } of this.sql.exec('SELECT b FROM amigos WHERE a = ? AND ok = 1', id).toArray()) this.mandaAmigos(b); }
   mudou(id) { this.avisaAmigos(id); const at = this.att(id); if (at?.g) this.mandaGrupo(at.g); }
 
-  // dupla: os dois guardam o mesmo código de grupo
+  // time: todos guardam o mesmo código de grupo (até 4)
   grupo(g) { return this.ctx.getWebSockets().filter((w) => w.readyState === 1).map((w) => w.deserializeAttachment()).filter((a) => a?.g === g); }
   mandaGrupo(g) {
     const ms = this.grupo(g);
@@ -287,14 +317,20 @@ export class Hub extends DurableObject {
       const a = String(m.id), o = this.att(a), quando = this.convites?.get(a + id);
       if (!o || !quando || Date.now() - quando > 120e3) return aviso('Esse convite venceu');
       this.convites.delete(a + id);
-      this.saiFila(id); this.larga(id); this.saiFila(a); this.larga(a);
-      const g = sorte(6);
-      this.poe(a, { g, l: true }); this.poe(id, { g, l: false });
+      this.saiFila(a); this.saiFila(id);
+      let g = o.g;
+      if (g && this.att(id)?.g === g) return;
+      if (g && this.grupo(g).length >= 4) return aviso('Esse time já está cheio');
+      this.larga(id);
+      if (!g) { g = sorte(6); this.poe(a, { g, l: true }); }
+      this.poe(id, { g, l: false });
       return this.mandaGrupo(g);
     }
     if (m.t === 'larga') { this.saiFila(id); return this.larga(id); }
     if (m.t === 'fila') return this.entraFila(id, eu, m);
+    if (m.t === 'pets') return this.poe(id, { p: m.p & 3 });
     if (m.t === 'sai') return this.saiFila(id, true);
+    if (m.t === 'adm') return this.ehAdm(id) ? this.adm(id, m) : aviso('Só o ADM pode fazer isso');
   }
   aceita(id, b) {
     if (!this.um('SELECT 1 AS x FROM amigos WHERE a = ? AND b = ? AND ok = 0', b, id)) return;
@@ -313,17 +349,23 @@ export class Hub extends DurableObject {
 
   // ---------- fila: junta quem chegar em poucos segundos e completa com bots ----------
   entraFila(id, eu, m) {
-    const modo = m.modo === 'ranqueada' ? 'ranqueada' : 'casual', duo = !!m.duo, chave = modo + (duo ? 2 : 1), at = this.att(id);
+    const modo = m.modo === 'ranqueada' ? 'ranqueada' : 'casual', tam = timeOk(m.tam ?? (m.duo ? 2 : 1)), chave = modo + tam, at = this.att(id), ban = this.banido(id);
+    if (ban) { this.manda(id, { t: 'aviso', x: this.textoBan(ban) }); return this.manda(id, { t: 'saiu' }); }
     this.saiFila(id);
     this.poe(id, { p: m.pets & 3, m: null });
     let ids = [id];
-    if (duo && at?.g) {
-      const g = this.grupo(at.g);
-      if (g.length === 2) { if (!at.l) return this.manda(id, { t: 'aviso', x: 'Quem convidou é que começa a partida' }); ids = [id, g.find((x) => x.id !== id).id]; }
+    if (tam > 1 && at?.g) {
+      const g = this.grupo(at.g), nao = (x) => { this.manda(id, { t: 'aviso', x }); this.manda(id, { t: 'saiu' }); };
+      if (g.length > 1) {
+        if (!at.l && g.some((x) => x.l)) return nao('Quem montou o time é que começa a partida');
+        if (g.length > tam) return nao(`Seu time tem ${g.length} pessoas: escolha ${TIMES[g.length]}`);
+        ids = [id, ...g.filter((x) => x.id !== id && !this.banido(x.id)).map((x) => x.id)];
+        for (const x of ids.slice(1)) this.saiFila(x);
+      }
     } else if (at?.g) this.larga(id);
     let f = this.fila.get(chave);
     const agora = Date.now(), espera = Number(this.env.ESPERA || 11) * 1000;
-    if (!f) { f = { modo, duo, grupos: [], ini: agora, fim: agora + espera }; this.fila.set(chave, f); f.timer = setInterval(() => this.passo(chave), 1000); }
+    if (!f) { f = { modo, tam, grupos: [], ini: agora, fim: agora + espera }; this.fila.set(chave, f); f.timer = setInterval(() => this.passo(chave), 1000); }
     f.grupos.push(ids);
     f.fim = Math.min(Math.max(f.fim, agora + Math.min(4000, espera)), f.ini + espera * 2); // chegou gente: segura mais um pouco
     this.passo(chave);
@@ -352,24 +394,121 @@ export class Hub extends DurableObject {
     for (const g of f.grupos) {
       const vivos = g.filter((id) => this.sock(id));
       if (!vivos.length) continue;
-      if (n + vivos.length > VAGAS) { sobra.push(g); continue; }
+      if (n + vivos.length > VAGAS || !cabem([...grupos, vivos], f.tam)) { sobra.push(g); continue; }
       n += vivos.length;
       grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: j.nick, s: j.skin, p: this.att(id)?.p ?? 3, uid: id, pr: j.pr }; }));
     }
     if (!grupos.length) return;
     const todos = grupos.flat(), media = todos.reduce((a, x) => a + x.pr, 0) / todos.length;
-    const id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { duo: f.duo, seed });
+    const id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam: f.tam, seed });
     const diff = f.modo === 'ranqueada' ? DIFICULDADE_RANQUE[nivelDe(media)] : 'medio', bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
     try {
-      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo: f.modo, duo: f.duo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
+      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo: f.modo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
     } catch (e) {
       console.error('partida', e?.stack || e);
       for (const x of todos) { this.manda(x.uid, { t: 'aviso', x: 'Não deu para abrir a partida. Tente de novo.' }); this.manda(x.uid, { t: 'saiu' }); }
       return;
     }
     const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p }));
-    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, duo: f.duo, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
-    for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, duo: f.duo, pets: this.att(g[0])?.p }); }
+    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, tam: f.tam, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
+    for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, tam: f.tam, pets: this.att(g[0])?.p }); }
+  }
+
+  // ---------- painel do ADM e Admin Abuse ----------
+  textoBan(ate) { return ate > Date.now() + 5 * ANO ? 'Sua conta foi banida pelo ADM' : `Conta suspensa pelo ADM até ${new Date(ate).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}`; }
+  online() { const v = new Map(); for (const w of this.ctx.getWebSockets()) if (w.readyState === 1) { const a = w.deserializeAttachment(); if (a?.id) v.set(a.id, a); } return v; }
+  todos(o) { const s = JSON.stringify(o); for (const w of this.ctx.getWebSockets()) try { w.send(s); } catch { /* caiu */ } }
+  // eventos que ainda estão valendo, com o tempo que falta
+  ativos() {
+    const t = Date.now(), l = [];
+    for (const [k, fim] of this.eventos) if (fim > t) l.push({ k, s: Math.ceil((fim - t) / 1000) }); else this.eventos.delete(k);
+    if (this.dobro > t) l.push({ k: 'dobro', s: Math.ceil((this.dobro - t) / 1000) });
+    return l;
+  }
+  painel(id, busca = '') {
+    const on = this.online(), n = limpaNick(busca), ver = (j) => ({ id: j.id, n: j.nick, s: j.skin, rp: j.rp, total: j.total, pr: j.pr, on: on.has(j.id), jogando: !!on.get(j.id)?.m, ban: this.banido(j.id) || undefined, eu: j.id === id || undefined });
+    const lista = n ? this.sql.exec("SELECT * FROM jogadores WHERE chave LIKE ? ESCAPE '!' ORDER BY visto DESC LIMIT 40", '%' + chaveDe(n).replace(/[!%_]/g, '!$&') + '%').toArray() : [...on.keys()].slice(0, 80).map((x) => this.jogador(x)).filter(Boolean);
+    const contas = this.um('SELECT COUNT(*) AS n FROM jogadores WHERE partidas > 0').n;
+    this.manda(id, { t: 'admin', lista: lista.map(ver), on: on.size, jogando: [...on.values()].filter((a) => a.m).length, contas, busca: n, eventos: this.ativos() });
+  }
+  adm(id, m) {
+    const diz = (x) => this.manda(id, { t: 'aviso', x }), num = (v, max) => Math.max(-max, Math.min(max, Math.round(Number(v)) || 0));
+    if (m.a === 'lista') return this.painel(id, m.busca);
+    // quem recebe: uma pessoa ou todo mundo que está com o jogo aberto
+    const alvo = m.id === 'todos' ? [...this.online().keys()] : [m.id === 'eu' ? id : String(m.id || '')], gente = () => alvo.map((x) => this.jogador(x)).filter(Boolean);
+    const conta = (j, x) => { this.manda(j.id, { t: 'perfil', d: this.ficha(this.jogador(j.id)) }); if (x) this.manda(j.id, { t: 'abuse', k: 'presente', x }); };
+    const quem = m.id === 'todos' ? `todos (${alvo.length})` : this.jogador(alvo[0])?.nick;
+    if (['rp', 'top', 'pr', 'skin', 'dar', 'nick', 'ban', 'tira'].includes(m.a) && !quem) return diz('Jogador não encontrado');
+    if (m.a === 'rp' || m.a === 'top' || m.a === 'pr') {
+      const n = num(m.n, 1e6), col = { rp: 'rp', top: 'total', pr: 'pr' }[m.a], nome = { rp: 'R.P.', top: 'pontos no Top', pr: 'pontos de ranque' }[m.a];
+      if (!n) return diz('Escolha uma quantidade');
+      for (const j of gente()) { this.sql.exec(`UPDATE jogadores SET ${col} = MAX(0, MIN(100000000, ${col} + ?)) WHERE id = ?`, n, j.id); conta(j, n > 0 ? `+${n.toLocaleString('pt-BR')} ${nome}` : null); }
+      this.listas = {};
+      return diz(`${n > 0 ? '+' : ''}${n.toLocaleString('pt-BR')} ${nome} para ${quem}`);
+    }
+    if (m.a === 'skin') {
+      const quais = m.skin === 'todas' ? TODOS : TODOS.includes(m.skin) ? [m.skin] : null;
+      if (!quais) return;
+      for (const j of gente()) { this.sql.exec('UPDATE jogadores SET skins = ? WHERE id = ?', JSON.stringify([...new Set([...JSON.parse(j.skins), ...quais])]), j.id); conta(j, quais.length > 1 ? 'Todos os personagens' : 'Personagem novo na sua conta'); }
+      return diz(`Personagem entregue para ${quem}`);
+    }
+    if (m.a === 'dar') {
+      const x = mimoOk(m.x);
+      if (!x) return;
+      let n = 0;
+      for (const a of alvo) if (this.sock(a)) { this.manda(a, { t: 'dar', x }); n++; }
+      return diz(n ? `Enviado para ${quem}` : `${quem} não está com o jogo aberto`);
+    }
+    if (m.a === 'tira') {
+      const at = this.att(alvo[0]);
+      if (m.id === 'todos' || !at?.m) return diz('Essa pessoa não está em partida online');
+      this.env.PARTIDA.get(this.env.PARTIDA.idFromName(at.m)).expulsa(alvo[0]).catch(() => {});
+      this.manda(alvo[0], { t: 'tira', x: 'O ADM tirou você da partida' });
+      return diz(`${quem} saiu da partida`);
+    }
+    if (m.a === 'ban') {
+      if (m.id === 'todos' || alvo[0] === id) return diz('Escolha uma pessoa que não seja você');
+      const h = Number(m.h) || 0;
+      if (h <= 0) { this.sql.exec('DELETE FROM banidos WHERE jogador = ?', alvo[0]); diz(`${quem} pode jogar de novo`); this.manda(alvo[0], { t: 'aviso', x: 'O ADM liberou sua conta' }); return this.painel(id, m.busca); }
+      const ate = Date.now() + Math.min(h, 24 * 365 * 20) * 3600e3, at = this.att(alvo[0]);
+      this.sql.exec('INSERT OR REPLACE INTO banidos (jogador, ate) VALUES (?, ?)', alvo[0], ate);
+      this.saiFila(alvo[0], true); this.larga(alvo[0]);
+      if (at?.m) this.env.PARTIDA.get(this.env.PARTIDA.idFromName(at.m)).expulsa(alvo[0]).catch(() => {});
+      this.manda(alvo[0], { t: 'tira', x: this.textoBan(ate) });
+      diz(`${quem} foi banido`);
+      return this.painel(id, m.busca);
+    }
+    if (m.a === 'nick') {
+      if (m.id === 'todos') return;
+      const j = this.jogador(alvo[0]);
+      let n; do n = 'Convidado' + ((Math.random() * 1e5) | 0); while (this.um('SELECT 1 AS x FROM jogadores WHERE chave = ?', chaveDe(n)));
+      this.sql.exec('UPDATE jogadores SET nick = ?, chave = ? WHERE id = ?', n, chaveDe(n), j.id);
+      this.listas = {};
+      conta(this.jogador(j.id)); this.mudou(j.id);
+      this.manda(j.id, { t: 'aviso', x: `O ADM trocou seu nick. Para entrar na conta, use ${n}` });
+      diz(`${j.nick} agora se chama ${n}`);
+      return this.painel(id, m.busca);
+    }
+    if (m.a === 'msg') {
+      const x = String(m.x || '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, ' ').trim().slice(0, 140);
+      if (!x) return diz('Escreva a mensagem');
+      return this.todos({ t: 'abuse', k: 'msg', x, de: this.jogador(id).nick });
+    }
+    if (m.a === 'evento') {
+      const e = Object.hasOwn(EVENTOS, m.k) && EVENTOS[m.k];
+      if (!e && m.k !== 'dobro') return;
+      const s = e?.fixo ?? Math.max(10, Math.min(m.k === 'dobro' ? 7200 : 600, Number(m.s) | 0 || 60));
+      if (m.k === 'dobro') { this.dobro = Date.now() + s * 1000; this.guarda('dobro', this.dobro); }
+      else if (s) { this.eventos.set(m.k, Date.now() + s * 1000); this.guarda('eventos', Object.fromEntries(this.eventos)); }
+      this.todos({ t: 'abuse', k: m.k, s });
+      return this.painel(id, m.busca);
+    }
+    if (m.a === 'para') {
+      const quais = m.k ? [String(m.k)] : [...this.eventos.keys(), 'dobro'];
+      for (const k of quais) { if (k === 'dobro') { this.dobro = 0; this.guarda('dobro', 0); } this.eventos.delete(k); this.todos({ t: 'abuse', k, s: 0, fim: 1 }); }
+      this.guarda('eventos', Object.fromEntries(this.eventos));
+      return this.painel(id, m.busca);
+    }
   }
 
   // ---------- chamado pela partida ----------
@@ -378,7 +517,7 @@ export class Hub extends DurableObject {
     return lista.map((r) => {
       const j = this.jogador(r.uid);
       if (!j) return { uid: r.uid, rp: 0, dpr: 0, antes: 0, pr: 0 };
-      const rp = r.vale ? premioRP(r) : 0, dpr = r.modo === 'ranqueada' && (r.vale || !r.win) ? pontosRanque({ ...r, pr: j.pr }) : 0;
+      const rp = (r.vale ? premioRP(r) : 0) * (this.dobro > Date.now() ? 2 : 1), dpr = r.modo === 'ranqueada' && (r.vale || !r.win) ? pontosRanque({ ...r, pr: j.pr }) : 0;
       this.sql.exec('UPDATE jogadores SET rp = rp + ?, total = total + ?, pr = MAX(0, pr + ?), partidas = partidas + 1, vitorias = vitorias + ?, abates = abates + ?, melhor = CASE WHEN melhor = 0 OR melhor > ? THEN ? ELSE melhor END, visto = ? WHERE id = ?',
         rp, rp, dpr, r.win ? 1 : 0, Math.min(23, r.kills), r.place, r.place, Date.now(), r.uid);
       const n = this.jogador(r.uid);

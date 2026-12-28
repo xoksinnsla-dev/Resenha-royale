@@ -357,7 +357,7 @@ export function morro(B) {
   bunting(B, cx - 12, top + 4.4, cz + 12, cx + 12, top + 4.4, cz + 12);
   for (const [dx, dz] of [[-12, 12], [12, 12]]) B.prop('lamp', cx + dx, B.ground(cx + dx, cz + dz), cz + dz, 0, 1, { collide: false });
   B.chest(cx + 8, B.ground(cx + 8, cz + 6), cz + 6, -0.5);
-  B.chest(cx - 30, B.ground(cx - 30, cz + 14), cz + 14, 0.5);
+  B.chest(cx + 3, B.ground(cx + 3, cz + 12), cz + 12, 0.5);
   for (let i = 0; i < 16; i++) {
     const a = B.R() * Math.PI * 2, r = 30 + B.R() * 26, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
     if (B.isFree(x, z, 1) && distToRoad(x, z) > 5) B.plant(C(B, ['tree4', 'bush1', 'bush2', 'palm']), x, z, 0.9);

@@ -20,7 +20,7 @@ export class Actor {
     this.human = human; // é gente (aqui ou em outro aparelho)
     this.team = team;
     this.remote = false; // quem manda neste personagem é outro aparelho
-    this.down = false; // caído no duo, esperando o parceiro
+    this.down = false; // caído, esperando alguém do time
     this.downBy = null;
     this.reviving = null;
     this.char = createCharacter(skin, game.decals, { quality: (isPlayer ? 1 : 0.6) * (window.__gfx?.lite ? 0.7 : 1), lowQuality: 0.35 });
@@ -158,10 +158,11 @@ export class Actor {
   }
 
   physics(dt) {
-    const it = this.intent, w = this.game.world, p = this.pos, v = this.vel;
+    const M = this.game.ev.mod(this), it = this.intent, w = this.game.world, p = this.pos, v = this.vel;
     this.crouching = (it.crouch || this.down) && this.onGround;
     let speed = this.down ? DOWN.speed : this.crouching || it.aim ? MOVE.walk : it.sprint ? MOVE.sprint : MOVE.run;
     if (this.healing) speed = MOVE.walk;
+    speed *= M.vel;
     if (this.boostT > 0) speed *= 1.2;
     if (this.slowT > 0) { this.slowT -= dt; speed *= 0.6; } // peso da queda
     let dx = it.x, dz = it.z;
@@ -184,12 +185,12 @@ export class Actor {
     v.x += (dx * speed - v.x) * k;
     v.z += (dz * speed - v.z) * k;
     if (it.jump && this.onGround && !it.crouch && !this.down) {
-      v.y = MOVE.jump;
+      v.y = MOVE.jump * M.pulo;
       this.onGround = false;
       this.healing = null;
       if (this.isPlayer) this.game.audio.jump();
     }
-    v.y -= MOVE.gravity * dt;
+    v.y -= MOVE.gravity * M.grav * dt;
     const h = this.crouching ? MOVE.crouchHeight : MOVE.height;
     const px = p.x, pz = p.z;
     w.colliders.moveXZ(p, v.x * dt, v.z * dt, MOVE.radius, h, this.onGround ? MOVE.step : 0.25);
@@ -277,6 +278,7 @@ export class Actor {
     }
     this.cd = 1 / def.rate;
     w.mag--;
+    if (this.game.ev.semFim(this)) w.mag = def.mag;
     this.anim.fire(def.kick);
     this.lastShot = this.game.time;
     shoot(this.game, this, w, def);
@@ -284,7 +286,7 @@ export class Actor {
   }
 
   damage(amount, from, info = {}) {
-    if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force)) return 0;
+    if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force) || this.game.ev.imortal(this)) return 0;
     if (from && from !== this && from.team === this.team && !info.zone) return 0; // sem fogo amigo
     const net = this.game.net;
     if (net && !info.net) {
@@ -314,7 +316,7 @@ export class Actor {
     return amount;
   }
 
-  // duo: cai de joelhos e vai perdendo a vida até alguém levantar
+  // em time: cai de joelhos e vai perdendo a vida até alguém levantar
   knock(from, info) {
     this.setDown(true);
     this.downBy = from;

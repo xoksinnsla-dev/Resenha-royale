@@ -237,7 +237,7 @@ export class Deploy {
         if (a.remote) continue;
         if (!a.isPlayer) {
           const b = this.game.brains.get(a), m = this.game.mates(a).find((o) => o.human && o.alive);
-          if (m) { b.drop.x = m.pos.x + 5; b.drop.z = m.pos.z + 3; }
+          if (m) { const k = (a.id % 4) * 1.7 + 0.5; b.drop.x = m.pos.x + Math.cos(k) * 6; b.drop.z = m.pos.z + Math.sin(k) * 6; }
           const dx = b.drop.x - a.pos.x, dz = b.drop.z - a.pos.z, d = Math.hypot(dx, dz);
           a.intent.x = d > 3 ? dx / d : 0;
           a.intent.z = d > 3 ? dz / d : 0;
