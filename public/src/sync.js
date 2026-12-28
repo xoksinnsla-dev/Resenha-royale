@@ -241,6 +241,7 @@ export class Sync {
       const kind = ev[10] || 'weapon';
       if (!g.loot.byId.has(ev[1]) && (kind === 'weapon' ? WEAPONS : kind === 'item' ? ITEMS : AMMO)[ev[2]]) g.loot.add(kind, ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], ...(ev[11] ? { queda: Math.min(40, ev[11]) } : { toss: [ev[8], ev[9], 3] }) });
     } else if (k === 'm') g.ev.cai(ev[1], ev[2]);
+    else if (k === 'f') { if (a?.remote) g.falas.chega(a, ev[2], ev[3], ev[4], ev[5]); }
     else if (k === 'w') { if (a?.remote) g.powers.buildWall(a, ev[2], ev[3], ev[4], ev[5], ev[6]); }
     else if (k === 'h') { const w = g.powers.walls.find((x) => x.id === ev[1]); if (w) g.powers.hitWall(w, ev[2], true); }
     else if (k === 'p') { if (a?.remote) g.powers.replay(a, ev[2]); }

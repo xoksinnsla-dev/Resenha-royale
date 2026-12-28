@@ -65,6 +65,7 @@ export class PlayerCtl {
       return;
     }
 
+    if (input.take('fala')) game.falas.abre();
     if (a.locked || a.stunT > 0) { it.fire = it.aim = it.sprint = it.crouch = false; input.take('jump'); input.take('use'); input.take('ability'); input.take('wall'); return; }
     const m = input.move();
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);

@@ -402,8 +402,9 @@ export class Powers {
     const ok = this[a.skin](a, target);
     if (ok === false) return false;
     a.abCd = POWERS[a.skin].cd;
+    if (a.isPlayer) this.game.feito('poderes');
     this.announce(a);
-    if (this.extra !== false) this.game.net?.send('p', a.id, this.extra);
+    if (this.extra !== false) this.game.manda('p', a.id, this.extra);
     return true;
   }
   // usada em outro aparelho: aqui acontece só o que se vê e se ouve
@@ -563,7 +564,7 @@ export class Powers {
       const from = sh.held[sh.side].getWorldPosition(new THREE.Vector3());
       const to = target ? new THREE.Vector3(target.pos.x, target.pos.y + 1.1, target.pos.z) : a.aimPoint.clone();
       this.number(a, sh.side, from, to.sub(from).normalize());
-      this.game.net?.send('n', a.id, sh.side, +from.x.toFixed(2), +from.y.toFixed(2), +from.z.toFixed(2), +to.x.toFixed(3), +to.y.toFixed(3), +to.z.toFixed(3));
+      this.game.manda('n', a.id, sh.side, +from.x.toFixed(2), +from.y.toFixed(2), +from.z.toFixed(2), +to.x.toFixed(3), +to.y.toFixed(3), +to.z.toFixed(3));
     }
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i], step = Math.min(34 * dt, s.left);
@@ -1170,7 +1171,7 @@ export class Powers {
     if (a.remote) return; // quem usou é que escolhe o alvo
     const list = this.opponents(a, 45).sort((p, q) => a.pos.distanceToSquared(p.pos) - a.pos.distanceToSquared(q.pos));
     const b = list[0], ok = b && a.mode === 'ground' && !a.locked && !a.down && !this.game.over;
-    this.game.net?.send('c', a.id, ok ? b.id : -1);
+    this.game.manda('c', a.id, ok ? b.id : -1);
     this.beginCine(a, ok ? b : null);
   }
   beginCine(a, b) {
@@ -1405,7 +1406,7 @@ export class Powers {
 
   cake(a, burnt = Math.random() < 0.25) {
     const mug = this.add(makeMug()), cake = mug.userData.cake, m = cake.children[0].material;
-    if (!a.remote) this.game.net?.send('p', a.id, { w: 'cake', b: burnt ? 1 : 0 });
+    if (!a.remote) this.game.manda('p', a.id, { w: 'cake', b: burnt ? 1 : 0 });
     let puff = 1.1;
     this.tween(2, (t, k) => {
       const c = Math.cos(a.yaw), s = Math.sin(a.yaw);
@@ -1429,7 +1430,7 @@ export class Powers {
   }
 
   hold(a) {
-    if (!a.remote) this.game.net?.send('p', a.id, { w: 'hold' });
+    if (!a.remote) this.game.manda('p', a.id, { w: 'hold' });
     const food = makeAcaraje();
     food.position.set(0, -0.06, 0.16);
     food.scale.setScalar(0.9);
@@ -1451,7 +1452,7 @@ export class Powers {
       }
     }
     if (!target) { this.toast(a, 'Mire em um adversário', '#ffd1d1'); return false; }
-    if (!a.remote) this.game.net?.send('p', a.id, { w: 'throw', t: target.id });
+    if (!a.remote) this.game.manda('p', a.id, { w: 'throw', t: target.id });
     const food = a.acaraje;
     a.acaraje = null;
     a.char.bones.handL.remove(food);
@@ -1501,9 +1502,10 @@ export class Powers {
     if (!a.alive || a.down || a.mode !== 'ground' || a.locked || a.stunT > 0 || this.game.over) return false;
     if (a.walls < 1) { this.toast(a, `Parede recarregando: ${Math.ceil(WALL.refill - a.wallT)}s`, '#ffd1d1'); return false; }
     a.walls--;
+    if (a.isPlayer) this.game.feito('paredes');
     const s = Math.sin(a.yaw), c = Math.cos(a.yaw), cx = a.pos.x + s * 1.5, cz = a.pos.z + c * 1.5, y = this.groundY(cx, cz, a.pos.y), id = a.id * 1000 + a.built++;
     this.buildWall(a, id, cx, y, cz, a.yaw);
-    this.game.net?.send('w', a.id, id, +cx.toFixed(2), +y.toFixed(2), +cz.toFixed(2), +a.yaw.toFixed(3));
+    this.game.manda('w', a.id, id, +cx.toFixed(2), +y.toFixed(2), +cz.toFixed(2), +a.yaw.toFixed(3));
     return true;
   }
   buildWall(a, id, cx, y, cz, yaw) {
@@ -1544,7 +1546,7 @@ export class Powers {
   }
 
   hitWall(w, dmg, far = false) {
-    if (!far) this.game.net?.send('h', w.id, Math.round(dmg));
+    if (!far) this.game.manda('h', w.id, Math.round(dmg));
     w.hp -= dmg;
     if (w.hp <= 0) this.breakWall(w);
   }

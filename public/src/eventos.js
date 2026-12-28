@@ -160,7 +160,7 @@ export class Eventos {
     }
     if (this.dono && !g.over) {
       if (this.on('itens') && (this.itemT -= dt) <= 0) { this.itemT = 0.55; const q = this.lugar(11); if (q) this.soltaItem(q); }
-      if (this.on('meteoro') && (this.meteT -= dt) <= 0) { this.meteT = 0.65; const q = this.lugar(13); if (q) { g.net?.send('m', +q.x.toFixed(1), +q.z.toFixed(1)); this.cai(q.x, q.z); } }
+      if (this.on('meteoro') && (this.meteT -= dt) <= 0) { this.meteT = 0.65; const q = this.lugar(13); if (q) { g.manda('m', +q.x.toFixed(1), +q.z.toFixed(1)); this.cai(q.x, q.z); } }
     }
     for (let i = this.meteoros.length - 1; i >= 0; i--) if (this.andaMeteoro(this.meteoros[i], dt)) this.meteoros.splice(i, 1);
   }
@@ -170,7 +170,7 @@ export class Eventos {
     const arma = r < 0.4, kind = arma ? 'weapon' : r < 0.8 ? 'item' : 'ammo', type = arma ? sort(ARMAS) : kind === 'item' ? sort(CURAS) : sort(Object.keys(AMMO));
     const rar = arma ? (Math.random() < 0.4 ? 3 : 2) : 0, mag = arma ? WEAPONS[type].mag : 0;
     const it = g.loot.add(kind, type, x, y, z, { rarity: rar, mag, queda: 24 });
-    g.net?.send('i', it.id, type, rar, mag, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), 0, 0, kind, 24);
+    g.manda('i', it.id, type, rar, mag, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), 0, 0, kind, 24);
   }
 
   // ---------- meteoro: círculo no chão avisa, 1,5 s depois ele chega ----------

@@ -274,6 +274,13 @@ export class GameAudio {
     const out = this.chain(0, 0.32);
     [659, 880, 1319].forEach((f, i) => this.tone(out, { t: i * 0.07, dur: 0.22, f0: f, type: 'triangle', vol: 0.8 }));
   }
+  // toque das falas rápidas: cada frase tem o seu
+  fala(i) {
+    if (!this.ready('fala', 0.05)) return;
+    const n = [[660, 880], [300, 220], [520, 392], [440, 330], [784, 988], [587, 698], [494, 740], [880, 1175]][i] || [600, 800], out = this.chain(0, 0.5);
+    this.tone(out, { dur: 0.09, f0: n[0], type: 'triangle', vol: 0.5 });
+    this.tone(out, { t: 0.09, dur: 0.14, f0: n[1], type: 'triangle', vol: 0.5 });
+  }
   pickup() {
     if (!this.ready('pick', 0.08)) return;
     const out = this.chain(0, 0.25);

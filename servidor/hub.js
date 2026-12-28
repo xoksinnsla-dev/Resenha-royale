@@ -1,6 +1,7 @@
 // Contas, amigos, dupla, fila e prêmios. Uma única "mesa" para o site inteiro, com banco próprio.
 import { DurableObject } from 'cloudflare:workers';
-import { PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
+import { Extras } from './extras.js';
+import { PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
 
 const DIA = 86400e3, ANO = 365 * DIA;
 const json = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
@@ -16,7 +17,7 @@ const LOGINS = {
   discord: { id: 'DISCORD_ID', chave: 'DISCORD_CHAVE', vai: 'https://discord.com/oauth2/authorize', troca: 'https://discord.com/api/oauth2/token', quem: 'https://discord.com/api/users/@me', escopo: 'identify', sub: (u) => u.id, nome: (u) => u.global_name || u.username },
 };
 
-export class Hub extends DurableObject {
+export class Hub extends Extras(DurableObject) {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
@@ -34,6 +35,7 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS ajustes (k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS banidos (jogador TEXT PRIMARY KEY, ate INTEGER);
     `);
+    this.criaExtras();
     this.eventos = new Map(Object.entries(this.ajuste('eventos') || {}));
     this.dobro = this.ajuste('dobro') || 0;
     // o ADM vale enquanto a chave secreta do site for a mesma que ele usou para entrar
@@ -52,7 +54,7 @@ export class Hub extends DurableObject {
   perfil(j) { return { nick: j.nick, rp: j.rp, total: j.total, pr: j.pr, skins: JSON.parse(j.skins), skin: j.skin, partidas: j.partidas, vitorias: j.vitorias, abates: j.abates, melhor: j.melhor }; }
   ficha(j) {
     const lig = this.sql.exec('SELECT tipo FROM logins WHERE jogador = ?', j.id).toArray().map((x) => x.tipo);
-    return { id: j.id, convidado: !j.senha && !lig.length, ligados: j.senha ? ['senha', ...lig] : lig, perfil: this.perfil(j), ...(this.ehAdm(j.id) ? { adm: true } : {}) };
+    return { id: j.id, convidado: !j.senha && !lig.length, ligados: j.senha ? ['senha', ...lig] : lig, perfil: this.perfil(j), ex: this.verEx(j.id), cla: this.claDe(j.id), ...(this.ehAdm(j.id) ? { adm: true, vendas: this.naFila() } : {}) };
   }
   // trava simples contra tentativa em massa
   folga(chave, max, janela = 600e3) {
@@ -96,22 +98,28 @@ export class Hub extends DurableObject {
       if (rota === '/ws/lobby') return await this.entraLobby(req);
       if (rota.startsWith('/api/login/')) return await this.login(req, url, rota.slice(11));
       if (rota.startsWith('/api/volta/')) return await this.volta(req, url, rota.slice(11));
+      if (rota === '/api/mp') return await this.mpAviso(req, url);
       if (rota === '/api/eu') return await this.eu(req);
       const j = await this.quem(req);
       if (!j) return json({ erro: 'Abra o jogo de novo para entrar' });
-      if (rota === '/api/top') return json({ lista: this.top(url.searchParams.get('ordem') === 'pr' ? 'pr' : 'total', j) });
+      if (rota === '/api/top') return json({ lista: url.searchParams.get('ordem') === 'cla' ? this.listaClas() : this.top(url.searchParams.get('ordem') === 'pr' ? 'pr' : 'total', j) });
       if (req.method !== 'POST') return json({ erro: 'Pedido desconhecido' });
       if (Number(req.headers.get('content-length') || 0) > 2000) return json({ erro: 'Pedido grande demais' });
       const c = await req.json().catch(() => ({})), ip = req.headers.get('cf-connecting-ip') || 'local';
       if (rota === '/api/nick') return json(this.nick(j, c.nick));
       if (rota === '/api/comprar') return json(this.compra(j, c.skin));
       if (rota === '/api/usar') return json(this.usa(j, c.skin));
+      if (rota === '/api/arma') return json(this.arma(j, c));
+      if (rota === '/api/feitos') return json(this.feitos(j, c));
+      if (rota === '/api/passe') return json(await this.passe(j, c, url.origin));
+      if (rota === '/api/cla') return this.folga('cla' + j.id, 60, 60e3) ? json(this.cla(j, c)) : json({ erro: 'Calma: espere um pouquinho' });
       if (rota === '/api/conta') return await this.conta(req, j, c, ip);
       if (rota === '/api/entrar') return await this.entrar(req, j, c, ip);
       if (rota === '/api/sair') { const n = this.novo(''); return json(this.ficha(n), await this.abreSessao(req, n.id)); }
       if (rota === '/api/adm') return await this.viraAdm(j, c, ip);
       if (rota === '/api/apagar') {
         for (const w of this.ctx.getWebSockets(j.id)) { try { w.close(4000, 'conta apagada'); } catch { /* já fechou */ } }
+        this.esquece(j.id);
         this.sql.exec('DELETE FROM amigos WHERE a = ? OR b = ?', j.id, j.id);
         this.sql.exec('DELETE FROM logins WHERE jogador = ?', j.id);
         if (!this.banido(j.id)) this.sql.exec('DELETE FROM banidos WHERE jogador = ?', j.id);
@@ -136,6 +144,8 @@ export class Hub extends DurableObject {
       this.faxina = Date.now();
       this.sql.exec('DELETE FROM jogadores WHERE senha IS NULL AND partidas = 0 AND visto < ? AND id NOT IN (SELECT jogador FROM logins)', Date.now() - 30 * DIA);
       this.sql.exec('DELETE FROM sessoes WHERE vence < ? OR jogador NOT IN (SELECT id FROM jogadores)', Date.now());
+      this.sql.exec('DELETE FROM extras WHERE id NOT IN (SELECT id FROM jogadores)');
+      this.sql.exec("DELETE FROM compras WHERE estado = 'espera' AND ((avisou = 0 AND criado < ?) OR criado < ?)", Date.now() - 2 * DIA, Date.now() - 30 * DIA);
       this.sql.exec('DELETE FROM estados WHERE vence < ?', Date.now());
     }
     return json({ ...this.ficha(j), logins: this.logins() }, h);
@@ -203,8 +213,8 @@ export class Hub extends DurableObject {
   top(por, eu) {
     const t = Date.now(), k = (this.listas ||= {});
     if (!k[por] || t - k[por].t > 8000) k[por] = { t, l: this.sql.exec(`SELECT id, nick, skin, total, pr, vitorias FROM jogadores WHERE ${por} > 0 ORDER BY ${por} DESC LIMIT 100`).toArray() };
-    const l = k[por].l.map((x, i) => ({ pos: i + 1, n: x.nick, s: x.skin, total: x.total, pr: x.pr, v: x.vitorias, ...(x.id === eu.id ? { eu: true } : {}) }));
-    if (!l.some((x) => x.eu)) l.push({ pos: eu[por] > 0 ? this.um(`SELECT COUNT(*) AS n FROM jogadores WHERE ${por} > ?`, eu[por]).n + 1 : '—', n: eu.nick, s: eu.skin, total: eu.total, pr: eu.pr, v: eu.vitorias, eu: true });
+    const l = k[por].l.map((x, i) => ({ pos: i + 1, n: this.nomeCom({ id: x.id, nick: x.nick }), s: x.skin, total: x.total, pr: x.pr, v: x.vitorias, ...(x.id === eu.id ? { eu: true } : {}) }));
+    if (!l.some((x) => x.eu)) l.push({ pos: eu[por] > 0 ? this.um(`SELECT COUNT(*) AS n FROM jogadores WHERE ${por} > ?`, eu[por]).n + 1 : '—', n: this.nomeCom(eu), s: eu.skin, total: eu.total, pr: eu.pr, v: eu.vitorias, eu: true });
     return l;
   }
 
@@ -349,7 +359,7 @@ export class Hub extends DurableObject {
 
   // ---------- fila: junta quem chegar em poucos segundos e completa com bots ----------
   entraFila(id, eu, m) {
-    const modo = m.modo === 'ranqueada' ? 'ranqueada' : 'casual', tam = timeOk(m.tam ?? (m.duo ? 2 : 1)), chave = modo + tam, at = this.att(id), ban = this.banido(id);
+    const modo = ['ranqueada', 'x4'].includes(m.modo) ? m.modo : 'casual', tam = modo === 'x4' ? 4 : timeOk(m.tam ?? (m.duo ? 2 : 1)), chave = modo + tam, at = this.att(id), ban = this.banido(id);
     if (ban) { this.manda(id, { t: 'aviso', x: this.textoBan(ban) }); return this.manda(id, { t: 'saiu' }); }
     this.saiFila(id);
     this.poe(id, { p: m.pets & 3, m: null });
@@ -383,7 +393,7 @@ export class Hub extends DurableObject {
     const f = this.fila.get(chave);
     if (!f) return;
     const n = f.grupos.flat().length, s = Math.max(0, Math.ceil((f.fim - Date.now()) / 1000));
-    if (n >= VAGAS || s <= 0) return this.comeca(chave, f);
+    if (n >= (f.modo === 'x4' ? VAGAS_X4 : VAGAS) || s <= 0) return this.comeca(chave, f);
     for (const id of f.grupos.flat()) this.manda(id, { t: 'fila', n, s });
   }
   async comeca(chave, f) {
@@ -394,13 +404,13 @@ export class Hub extends DurableObject {
     for (const g of f.grupos) {
       const vivos = g.filter((id) => this.sock(id));
       if (!vivos.length) continue;
-      if (n + vivos.length > VAGAS || !cabem([...grupos, vivos], f.tam)) { sobra.push(g); continue; }
+      if (n + vivos.length > (f.modo === 'x4' ? VAGAS_X4 : VAGAS) || !cabem([...grupos, vivos], f.tam, f.modo)) { sobra.push(g); continue; }
       n += vivos.length;
-      grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: j.nick, s: j.skin, p: this.att(id)?.p ?? 3, uid: id, pr: j.pr }; }));
+      grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: this.nomeCom(j), s: j.skin, p: this.att(id)?.p ?? 3, a: this.armasDe(id), uid: id, pr: j.pr }; }));
     }
     if (!grupos.length) return;
     const todos = grupos.flat(), media = todos.reduce((a, x) => a + x.pr, 0) / todos.length;
-    const id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam: f.tam, seed });
+    const id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam: f.tam, modo: f.modo, seed });
     const diff = f.modo === 'ranqueada' ? DIFICULDADE_RANQUE[nivelDe(media)] : 'medio', bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
     try {
       await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo: f.modo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
@@ -409,8 +419,8 @@ export class Hub extends DurableObject {
       for (const x of todos) { this.manda(x.uid, { t: 'aviso', x: 'Não deu para abrir a partida. Tente de novo.' }); this.manda(x.uid, { t: 'saiu' }); }
       return;
     }
-    const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p }));
-    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, tam: f.tam, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
+    const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p, a: e.a }));
+    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.comecouJogo(e.uid, id, f.modo); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, tam: f.tam, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
     for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, tam: f.tam, pets: this.att(g[0])?.p }); }
   }
 
@@ -434,6 +444,7 @@ export class Hub extends DurableObject {
   adm(id, m) {
     const diz = (x) => this.manda(id, { t: 'aviso', x }), num = (v, max) => Math.max(-max, Math.min(max, Math.round(Number(v)) || 0));
     if (m.a === 'lista') return this.painel(id, m.busca);
+    if (this.admExtras(id, m, diz)) return;
     // quem recebe: uma pessoa ou todo mundo que está com o jogo aberto
     const alvo = m.id === 'todos' ? [...this.online().keys()] : [m.id === 'eu' ? id : String(m.id || '')], gente = () => alvo.map((x) => this.jogador(x)).filter(Boolean);
     const conta = (j, x) => { this.manda(j.id, { t: 'perfil', d: this.ficha(this.jogador(j.id)) }); if (x) this.manda(j.id, { t: 'abuse', k: 'presente', x }); };
@@ -521,6 +532,7 @@ export class Hub extends DurableObject {
       this.sql.exec('UPDATE jogadores SET rp = rp + ?, total = total + ?, pr = MAX(0, pr + ?), partidas = partidas + 1, vitorias = vitorias + ?, abates = abates + ?, melhor = CASE WHEN melhor = 0 OR melhor > ? THEN ? ELSE melhor END, visto = ? WHERE id = ?',
         rp, rp, dpr, r.win ? 1 : 0, Math.min(23, r.kills), r.place, r.place, Date.now(), r.uid);
       const n = this.jogador(r.uid);
+      this.claPontos(r.uid, r.vale ? rp + Math.min(23, r.kills) * 5 : 0);
       this.manda(r.uid, { t: 'perfil', d: this.ficha(n) });
       return { uid: r.uid, rp, dpr, antes: j.pr, pr: n.pr };
     });

@@ -105,7 +105,7 @@ export class Loot {
   openChest(c, far = false) {
     if (c.opened) return false;
     c.opened = true;
-    if (!far) this.game.net?.send('o', c.i);
+    if (!far) this.game.manda('o', c.i);
     const R = sorteio(this.game.seed ^ ((c.i + 1) * 7919)), id = 'c' + c.i;
     const fx = Math.sin(c.ry), fz = Math.cos(c.ry);
     const toss = (side) => [fx * 1.7 - fz * side * 1.3, fz * 1.7 + fx * side * 1.3, 4.2];
@@ -138,7 +138,7 @@ export class Loot {
   take(actor, it, force = false) {
     if (!it.alive) return null;
     const r = this.pocket(actor, it, force);
-    if (r) this.game.net?.send('t', actor.id, it.id, it.alive ? it.amount : 0);
+    if (r) this.game.manda('t', actor.id, it.id, it.alive ? it.amount : 0);
     return r;
   }
   taken(id, left) {
@@ -171,7 +171,7 @@ export class Loot {
     if (old) {
       const a = Math.random() * 6.3;
       const d = this.add('weapon', old.type, actor.pos.x, this.floorAt(actor.pos.x, actor.pos.y, actor.pos.z), actor.pos.z, { rarity: old.rarity, mag: old.mag, toss: [Math.cos(a) * 1.6, Math.sin(a) * 1.6, 3] });
-      this.game.net?.send('i', d.id, d.type, d.rarity, d.mag, +d.x.toFixed(2), +d.floor.toFixed(2), +d.z.toFixed(2), +d.vx.toFixed(2), +d.vz.toFixed(2));
+      this.game.manda('i', d.id, d.type, d.rarity, d.mag, +d.x.toFixed(2), +d.floor.toFixed(2), +d.z.toFixed(2), +d.vx.toFixed(2), +d.vz.toFixed(2));
     }
     return { text: WEAPONS[it.type].name + ' ' + RARITY[it.rarity].name.toLowerCase(), color: RARITY[it.rarity].color };
   }

@@ -57,7 +57,7 @@ export class Input {
   }
 
   bind() {
-    const KEYS = { Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyF: 'use', KeyQ: 'heal', KeyH: 'heal', Digit1: 's0', Digit2: 's1', Digit3: 's2', Digit4: 's3', Digit5: 's-1', KeyX: 's-1', KeyM: 'map', Tab: 'map', KeyP: 'pause', Escape: 'pause', KeyB: 'dance', KeyG: 'ability', KeyV: 'wall', KeyT: 'healnext', Enter: 'launch' };
+    const KEYS = { Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyF: 'use', KeyQ: 'heal', KeyH: 'heal', Digit1: 's0', Digit2: 's1', Digit3: 's2', Digit4: 's3', Digit5: 's-1', KeyX: 's-1', KeyM: 'map', Tab: 'map', KeyP: 'pause', Escape: 'pause', KeyB: 'dance', KeyG: 'ability', KeyV: 'wall', KeyT: 'healnext', KeyZ: 'fala', Enter: 'launch' };
     addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;

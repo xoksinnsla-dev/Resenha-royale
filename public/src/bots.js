@@ -194,6 +194,15 @@ export class BotBrain {
       else this.setGoal(mate.pos.x, mate.pos.z, 'revive');
       return;
     }
+    // pedido de alguém do time pelas falas rápidas
+    const od = this.ordem;
+    if (od && !(t && this.visible && td < 40)) {
+      const dd = Math.hypot(od.x - a.pos.x, od.z - a.pos.z);
+      if (game.time > od.ate || dd < 2.2) {
+        this.ordem = null;
+        if (od.cura && dd < 3) { const it = ['coxinha', 'guarana', 'choco', 'marmita'].find((k) => a.items[k] > 0); if (it) { a.items[it]--; const q = game.loot.add('item', it, a.pos.x, game.loot.floorAt(a.pos.x, a.pos.y, a.pos.z), a.pos.z, { toss: [(od.x - a.pos.x) || 0.5, od.z - a.pos.z, 3] }); game.manda('i', q.id, it, 0, 0, +q.x.toFixed(2), +q.floor.toFixed(2), +q.z.toFixed(2), +q.vx.toFixed(2), +q.vz.toFixed(2), 'item'); } }
+      } else { this.setGoal(od.x, od.z, 'ordem'); return; }
+    }
     if (t && this.visible) {
       if (!armed && td > 7) { this.state = 'flee'; }
       else {
@@ -370,7 +379,7 @@ export class BotBrain {
       moving = this.follow(dt);
       if (moving) {
         const far = this.goal && Math.hypot(this.goal.x - a.pos.x, this.goal.z - a.pos.z) > 14;
-        it.sprint = this.state === 'rotate' || this.state === 'flee' || this.state === 'revive' || far;
+        it.sprint = this.state === 'rotate' || this.state === 'flee' || this.state === 'revive' || this.state === 'ordem' || far;
         const want = Math.atan2(it.x, it.z);
         a.yaw += angleDiff(want, a.yaw) * Math.min(1, dt * 9);
         a.pitch *= 0.9;

@@ -44,6 +44,16 @@ O Google pede um link de privacidade: use `https://SEU-SITE/privacidade.html`.
 
 Só uma conta é ADM por vez. Não conte a chave para ninguém. Se ela vazar, troque o valor na Cloudflare: o ADM antigo perde o acesso na hora e você entra com a nova.
 
+## Vender o Passe da Resenha (R$ 1)
+
+No jogo, com a conta de ADM: botão **ADM** → aba **Vendas** → coloque a sua chave Pix e o nome → **Salvar e vender**. A chave fica só no servidor, não neste código. O dinheiro cai direto na sua conta.
+
+Quando alguém paga e avisa, aparece um número vermelho no botão ADM. Confira no app do banco e toque em **Recebi**: o passe libera na hora.
+
+**Para liberar sozinho (opcional):** crie uma aplicação em mercadopago.com.br/developers, copie o *Access Token* de produção e guarde na Cloudflare como *Secret* com o nome `MP_TOKEN`. Aí o Pix é gerado pelo Mercado Pago, o dinheiro cai na sua conta de lá (taxa de 0,99% por Pix, conferida em dezembro de 2026) e ninguém precisa aprovar.
+
+Vender é negócio de verdade: compra pela internet dá 7 dias para o comprador se arrepender, e usar nome ou imagem de gente real em jogo que cobra precisa da autorização dela.
+
 ## Quanto aguenta de graça
 
 O plano grátis da Cloudflare dá perto de 150 partidas online de 10 minutos por dia, somando os jogadores (uma partida com 5 pessoas gasta como 5). Treino e partida sem internet não gastam nada. Se o limite do dia acabar, o online volta às 21h de Brasília e, até lá, o jogo segue contra bots. No plano pago, a partir de US$ 5 por mês, não há essa parada: o que passar do incluído é cobrado à parte.

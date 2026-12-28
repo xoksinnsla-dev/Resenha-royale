@@ -7,7 +7,7 @@ import { buildWorld } from './world.js';
 import { makeLights, HORIZON } from './environment.js';
 import { Game } from './game.js';
 import { Lobby, makeImages } from './lobby.js';
-import { HUD } from './hud.js';
+import { HUD, toque } from './hud.js';
 import { Input } from './input.js';
 import { GameAudio } from './audio.js';
 import { SETTINGS, DIFFICULTY } from './config.js';
@@ -126,6 +126,7 @@ async function boot(data = {}) {
   game.view = lite ? [140, 120, 100][level] : VIEW[quality];
   const hud = new HUD(game);
   game.hud = hud;
+  game.toque = toque;
   $('iCox').src = images.icons.coxinha;
   $('iGua').src = images.icons.guarana;
   $('iMar').src = images.icons.marmita;
@@ -134,7 +135,7 @@ async function boot(data = {}) {
   let state = 'lobby', paused = false, pausedAt = 0, scale = 1;
   const size = { w: 1, h: 1 };
   const persist = () => save('resenha.cfg', settings);
-  const lobby = new Lobby({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, onPlay: (cfg) => startMatch(cfg), onChange: persist });
+  const lobby = new Lobby({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, icons: images.icons, onPlay: (cfg) => startMatch(cfg), onChange: persist });
   // dentro do Claude, a sala ao vivo pode chegar depois: o lobby passa a ser online na hora
   conta.chegando?.then((c) => { if (c) { conta = c; lobby.setConta(c); } });
 
@@ -175,6 +176,16 @@ async function boot(data = {}) {
   }
 
   // ---------- partida ----------
+  let contou = true;
+  // missões e XP do passe: uma vez por partida, no fim ou ao sair
+  async function contaFeitos() {
+    if (contou || !game.running || game.modo === 'treino') return null;
+    contou = true;
+    const f = game.resumo();
+    if (!Object.keys(f).some((k) => f[k] > 0) || (game.time < 20 && !game.result)) return null;
+    const r = await conta.feitos(f, game.modo);
+    return r?.resumo || null;
+  }
   async function startMatch(cfg) {
     if (state === 'loading') { cfg.link?.close(); return; }
     stage = 'partida'; set('resenha.boot', '1'); healthyAt = time + 10;
@@ -193,6 +204,9 @@ async function boot(data = {}) {
     await pause(60);
     try {
       input.sens = settings.sens;
+      conta.emDia?.();
+      game.missoes = structuredClone(conta.ex.mis.l);
+      contou = false;
       game.start(cfg);
     } catch (e) {
       console.error(e);
@@ -215,6 +229,7 @@ async function boot(data = {}) {
 
   function goHome() {
     abandona();
+    contaFeitos().then((r) => { if (r?.missoes.length) lobby.recado(`Missão completa: ${r.missoes[0]} (+${r.rp} R.P.)`); });
     closeMenu();
     game.stop();
     conta.livre?.();
@@ -231,8 +246,9 @@ async function boot(data = {}) {
 
   game.onEnd = async (r) => {
     $('premio').classList.add('hidden');
+    $('xpGanho').classList.add('hidden');
     if (r.modo === 'treino') return;
-    const link = game.net?.link, p = await conta.premia(r, link);
+    const link = game.net?.link, fez = contaFeitos(), p = await conta.premia(r, link);
     if (state !== 'match') return;
     // prêmio: R.P. da vitória e o caminho no ranque
     const g = $('ganho');
@@ -253,6 +269,11 @@ async function boot(data = {}) {
       if (subiu > 0) audio.victory();
     }
     $('premio').classList.remove('hidden');
+    const x = await fez;
+    if (!x || state !== 'match') return;
+    const e = $('xpGanho');
+    e.replaceChildren(Object.assign(document.createElement('b'), { textContent: `+${x.xp} XP` }), document.createTextNode(x.nivel > x.antes ? ` · Passe subiu para o nível ${x.nivel}!` : ' no Passe da Resenha'), ...x.missoes.map((t) => Object.assign(document.createElement('span'), { textContent: `Missão completa: ${t}` })), ...(x.rp ? [Object.assign(document.createElement('span'), { textContent: `+${x.rp} R.P. das missões` })] : []));
+    e.classList.remove('hidden');
   };
 
   // ---------- menu de pausa e ajustes ----------
@@ -294,9 +315,10 @@ async function boot(data = {}) {
   });
   addEventListener('pointerdown', () => audio.unlock(), true);
 
+  // nos menus tem que ser "click" de verdade: tela cheia e som só são liberados por ele
   const click = (id, fn) => $(id).addEventListener('click', () => { audio.unlock(); audio.ui(); fn(); });
   click('bSettings', openMenu);
-  click('bPause', openMenu);
+  toque($('bPause'), () => { audio.ui(); openMenu(); });
   click('bResume', closeMenu);
   click('bQuit', goHome);
   click('bFull', () => fullscreen(false));
@@ -307,7 +329,9 @@ async function boot(data = {}) {
     hud.toast(input.touch ? 'Assistindo: PULAR troca de jogador' : 'Assistindo: Espaço troca de jogador', '#ffd23f');
     canvas.focus({ preventScroll: true });
   });
-  $('bJumpOut').addEventListener('click', () => input.press('jump'));
+  toque($('bJumpOut'), () => input.press('jump'));
+  click('pixX', () => $('pix').classList.add('hidden'));
+  click('ganhouOk', () => $('ganhou').classList.add('hidden'));
   if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) $('bFull').classList.add('hidden');
 
   const bind = (id, key, event, read) => {

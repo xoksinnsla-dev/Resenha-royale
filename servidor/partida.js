@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
-const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null };
+const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1 };
 const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x']); // guardados para quem reconectar
 const GRACA = 8000, MUDO = 2600, MUDO_LONGO = 15000, CHEGAR = 14000;
 
@@ -88,6 +88,10 @@ export class Partida extends DurableObject {
       if (k === 'd' || k === 'r') { // só interessa ao dono de quem recebe
         const para = idx(ev[1]) ? m.donos[ev[1]] : -1;
         if (para >= 0 && para !== eu) so.set(para, [...(so.get(para) || []), ev]);
+        continue;
+      }
+      if (k === 'f') { // fala rápida: só para o próprio time
+        m.elenco.forEach((e, i) => { if (e.h && i !== eu && m.donos[i] === i && e.t === m.elenco[ev[1]].t) so.set(i, [...(so.get(i) || []), ev]); });
         continue;
       }
       if (k === 'k' && !this.morreu(ev)) continue;

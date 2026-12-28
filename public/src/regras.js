@@ -1,6 +1,8 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 9;
+export const VERSAO = 10;
 export const VAGAS = 24;
+// 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
+export const VAGAS_X4 = 8, X4 = { seg: 180, extra: 45, volta: 4 };
 // tamanho do time: 1 solo, 2 duo, 3 trio, 4 squad
 export const TIMES = ['', 'Solo', 'Duo', 'Trio', 'Squad'];
 export const NOME_TIME = ['', 'jogador', 'dupla', 'trio', 'squad'];
@@ -31,10 +33,12 @@ export const HABILIDADES = {
 
 // ---------------------------------------------------------------- R.P. (resenha points)
 // só ganha quem vence a partida
-export const RP = { casual: 100, ranqueada: 150, abate: 10 };
-export function premioRP({ win, kills = 0, modo }) {
-  if (!win || !RP[modo]) return 0;
-  return RP[modo] + RP.abate * Math.min(30, Math.max(0, kills | 0));
+export const RP = { casual: 100, ranqueada: 150, x4: 50, abate: 10 };
+export function premioRP({ win, kills = 0, modo, empate }) {
+  if (!RP[modo] || !(win || empate)) return 0;
+  const n = Math.min(30, Math.max(0, kills | 0));
+  if (modo === 'x4') return Math.round((RP.x4 + 3 * n) * (empate ? 0.5 : 1));
+  return RP[modo] + RP.abate * n;
 }
 
 // ---------------------------------------------------------------- ranqueada
@@ -80,10 +84,20 @@ export function sorteio(seed) {
   };
 }
 
+const SKINS_BOT = ['banana', 'pirulito', 'milho', 'panela', 'churrasco', 'coxinhona', 'chinelo', 'som', 'berimbau', 'ouro'];
 export const NOMES_BOTS = ['Zé Pipoca', 'Mandrake77', 'PastelDeFlango', 'TiagãoDoGás', 'NinjaDoBairro', 'Capivara_GG', 'Juninho.zs', 'ManaBela', 'Biscoito', 'SrCoxinha', 'VóDoGuaraná', 'LuanMiraTorta', 'Gabs2k', 'PedrinXD', 'Marcão_OP', 'TiaDoPavê', 'CaioPlays', 'DudaSniper', 'LipeDaQuebrada', 'PudimNervoso', 'BrunãoDoGrau', 'NatResenha', 'Xaulin', 'ReiDoPão', 'Fê_Turbo', 'Dona_Lurdes', 'Kauê.exe', 'PipaNoAlto', 'Sofi_Raio', 'Cabelin'];
 
 // grupo maior primeiro; cada um entra no primeiro time em que couber inteiro
-function juntaTimes(grupos, tam) {
+function juntaTimes(grupos, tam, modo) {
+  if (modo === 'x4') { // 4x4: cada grupo vai para o lado com menos gente
+    const dois = [[], []];
+    for (const g of grupos.map((x) => x.slice(0, 4)).sort((a, b) => b.length - a.length)) {
+      const t = [...dois].sort((a, b) => a.length - b.length).find((x) => x.length + g.length <= 4);
+      if (!t) return [[], [], []];
+      t.push(...g);
+    }
+    return dois.sort((a, b) => b.length - a.length);
+  }
   const times = [];
   for (const g of grupos.map((x) => x.slice(0, tam)).sort((a, b) => b.length - a.length)) {
     const t = times.find((x) => x.length + g.length <= tam);
@@ -91,11 +105,11 @@ function juntaTimes(grupos, tam) {
   }
   return times.sort((a, b) => b.length - a.length);
 }
-export const cabem = (grupos, tam) => juntaTimes(grupos, tam).length * tam <= VAGAS;
+export const cabem = (grupos, tam, modo) => juntaTimes(grupos, tam, modo).length * tam <= (modo === 'x4' ? VAGAS_X4 : VAGAS);
 
 // grupos: [[{n, s, p}], [{...}, {...}]] — cada grupo joga junto. Devolve a lista de quem entra, na mesma ordem para todos.
 // cada um: n nome, s skin, h é gente, t time, p pets. Quem veio sozinho completa os times; bots ocupam o resto.
-export function montaElenco(grupos, { total = VAGAS, tam = 1, seed = 1 } = {}) {
+export function montaElenco(grupos, { modo, total = modo === 'x4' ? VAGAS_X4 : VAGAS, tam = 1, seed = 1 } = {}) {
   const R = sorteio(seed ^ 0x5e5e), nomes = NOMES_BOTS.slice();
   for (let i = nomes.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [nomes[i], nomes[j]] = [nomes[j], nomes[i]]; }
   const usados = new Set(grupos.flat().map((g) => g.n));
@@ -103,9 +117,9 @@ export function montaElenco(grupos, { total = VAGAS, tam = 1, seed = 1 } = {}) {
   const bot = (t) => {
     let n = nomes[k++ % nomes.length];
     if (usados.has(n)) n = nomes[k++ % nomes.length];
-    return { n, s: TODOS[(R() * TODOS.length) | 0], h: 0, t, p: 0 };
+    return { n, s: TODOS[(R() * TODOS.length) | 0], h: 0, t, p: 0, a: R() < 0.4 ? [SKINS_BOT[(R() * SKINS_BOT.length) | 0]] : [] };
   };
-  const times = juntaTimes(grupos, tam);
+  const times = juntaTimes(grupos, tam, modo);
   const lista = [];
   times.forEach((g, t) => { for (const j of g) lista.push({ ...j, h: 1, t }); while (lista.length < (t + 1) * tam) lista.push(bot(t)); });
   while (lista.length < Math.ceil(total / tam) * tam) lista.push(bot((lista.length / tam) | 0));

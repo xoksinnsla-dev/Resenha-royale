@@ -20,12 +20,19 @@ const el = (tag, cls, text) => {
 
 const CORES = ['#37d6ff', '#ffb224', '#7dff8a']; // cada parceiro tem a sua cor
 
+// toque que funciona com outro dedo no analógico: o "click" do navegador não sai com dois dedos na tela
+export function toque(e, fn) {
+  let quando = -1e9;
+  e.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'mouse' || e.disabled) return; ev.preventDefault(); quando = performance.now(); fn(ev); });
+  e.addEventListener('click', (ev) => { if (performance.now() - quando > 800) fn(ev); });
+}
+
 export class HUD {
   constructor(game) {
     this.game = game;
     this.cache = {};
     this.slots = [...document.querySelectorAll('#slots .slot')];
-    this.slots.forEach((b) => b.addEventListener('click', () => game.input.press('s' + b.dataset.slot)));
+    this.slots.forEach((b) => toque(b, () => game.input.press('s' + b.dataset.slot)));
     this.mini = $('mini').getContext('2d', { willReadFrequently: true });
     this.compass = $('compass').getContext('2d', { willReadFrequently: true });
     this.mapOpen = false;
@@ -33,10 +40,10 @@ export class HUD {
     this.dirs = [];
     this.gas = new Gas();
     this.t = 0;
-    document.querySelectorAll('#heals [data-heal]').forEach((d) => d.addEventListener('click', () => this.pickHeal(d.dataset.heal)));
-    $('mini').addEventListener('click', () => this.toggleMap());
-    $('bCloseMap').addEventListener('click', () => this.toggleMap(false));
-    $('mapc').addEventListener('click', () => this.toggleMap(false));
+    document.querySelectorAll('#heals [data-heal]').forEach((d) => toque(d, () => this.pickHeal(d.dataset.heal)));
+    toque($('mini'), () => this.toggleMap());
+    toque($('bCloseMap'), () => this.toggleMap(false));
+    toque($('mapc'), () => this.toggleMap(false));
     // barras do lançador: a altura do dedo na barra é o valor
     document.querySelectorAll('#lanca .barra').forEach((bar) => {
       const move = (e) => {
@@ -51,7 +58,7 @@ export class HUD {
       bar.addEventListener('pointermove', (e) => { if (on) move(e); });
       for (const n of ['pointerup', 'pointercancel']) bar.addEventListener(n, () => { on = false; });
     });
-    $('bLancar').addEventListener('click', () => { if (game.running) game.vehicles.launch(game.player); });
+    toque($('bLancar'), () => { if (game.running) game.vehicles.launch(game.player); });
   }
 
   set(id, value, prop = 'textContent') {
@@ -144,6 +151,14 @@ export class HUD {
     setTimeout(() => e.remove(), 1800);
   }
 
+  missao(txt) {
+    const e = $('missaoOk');
+    e.lastElementChild.textContent = txt;
+    e.classList.remove('hidden', 'entra'); void e.offsetWidth; e.classList.add('entra');
+    clearTimeout(this.missaoT);
+    this.missaoT = setTimeout(() => e.classList.add('hidden'), 4200);
+  }
+
   feed(killer, victim, how, mine) {
     const f = $('feed');
     const row = el('div', 'row' + (mine ? ' mine' : ''));
@@ -218,7 +233,7 @@ export class HUD {
       b.style.setProperty('--r', w ? RARITY[w.rarity].color : 'rgba(255,255,255,.25)');
       if (i >= 0) {
         const img = b.querySelector('img');
-        if (w) { img.src = game.icons[w.type]; img.alt = WEAPONS[w.type].name; }
+        if (w) { img.src = game.icons[p.armas[w.type]] || game.icons[w.type]; img.alt = WEAPONS[w.type].name; }
         img.style.visibility = w ? 'visible' : 'hidden';
         b.querySelector('em').textContent = w ? w.mag : '';
       }
@@ -292,6 +307,7 @@ export class HUD {
     }
     this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : 'PEGAR');
     this.equipe(p, W, H, cam);
+    game.falas?.update(W, H, cam);
     // lançador
     const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !game.over;
     this.set('lanca', !gun, 'hidden');
@@ -387,7 +403,7 @@ export class HUD {
       const show = m.alive && m.mode !== 'plane' && !some;
       if (this.cache['tag' + i] !== show) { this.cache['tag' + i] = show; t.tag.style.display = show ? '' : 'none'; }
       if (!show) return;
-      const d = m.pos.distanceTo(p.alive ? p.pos : cam.position), text = m.name + (d > 12 ? ` ${Math.round(d)} m` : '');
+      const d = m.pos.distanceTo(p.alive ? p.pos : cam.position), dita = game.falas?.texto(m), text = (dita ? dita + ' · ' : '') + m.name + (d > 12 ? ` ${Math.round(d)} m` : '');
       if (this.cache['tagt' + i] !== text) { this.cache['tagt' + i] = text; t.tag.textContent = text; }
       _v.set(m.pos.x, m.pos.y + (m.down ? 1.1 : 2.15), m.pos.z).project(cam);
       let x = _v.x, y = _v.y;
@@ -495,6 +511,10 @@ export class HUD {
     }
     this.icons(g, toX, toY, 5, (v) => Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) < span * 0.7);
     for (const { m, cor } of this.time) if (m.alive) { const h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : cor); }
+    for (const m of game.falas?.marcas || []) { // marcas do time
+      const h = S / 2 - 9, x = S / 2 + THREE.MathUtils.clamp((m.x - focus.x) * k, -h, h), y = S / 2 + THREE.MathUtils.clamp((m.z - focus.z) * k, -h, h), pul = 7 + Math.sin(game.time * 7) * 2;
+      g.fillStyle = m.f.cor; g.strokeStyle = '#1b1530'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, pul, 0, 7); g.stroke(); g.fill();
+    }
     this.arrow(g, toX(focus.x), toY(focus.z), game.ctl.yaw, 11, '#ffd23f');
   }
 

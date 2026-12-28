@@ -197,7 +197,7 @@ export class Vehicles {
   }
 
   // far: aconteceu em outro aparelho
-  enter(a, v, far = false, when = this.game.net?.now() ?? 0) {
+  enter(a, v, far = false, when = this.game.agora()) {
     if (v.driver && v.driver !== a) {
       // dois entraram juntos: fica quem chegou primeiro
       if (v.since < when || (v.since === when && v.driver.id < a.id)) return;
@@ -222,7 +222,7 @@ export class Vehicles {
       b.foreL.rotation.set(0, -0.2, 0); b.foreR.rotation.set(0, 0.2, 0);
     };
     if (a.isPlayer) { this.game.ctl.yaw = v.yaw; this.game.audio.reload(true); }
-    if (!far) this.game.net?.send('e', a.id, v.id, when);
+    if (!far) this.game.manda('e', a.id, v.id, when);
   }
 
   exit(a, far = false) {
@@ -231,7 +231,7 @@ export class Vehicles {
     v.driver = null;
     a.vehicle = null;
     a.pose = null;
-    if (!far) this.game.net?.send('x', a.id, v.id, +v.pos.x.toFixed(2), +v.pos.y.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3), +this.game.net.now().toFixed(3));
+    if (!far) this.game.manda('x', a.id, v.id, +v.pos.x.toFixed(2), +v.pos.y.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3), +this.game.agora().toFixed(3));
     if (!a.alive || a.remote) return;
     a.mode = 'ground';
     const side = v.k.r + 0.55;
@@ -271,8 +271,8 @@ export class Vehicles {
     a.airT = 0;
     this.superman(a);
     this.boom(v, a.isPlayer);
-    g.net?.send('l', a.id, v.id, +g.net.now().toFixed(3));
-    if (a.isPlayer) { g.ctl.shake = 0.14; g.hud.toast(g.input.touch ? 'VOOU! PULAR abre o paraquedas' : 'VOOU! Espaço abre o paraquedas', '#ffd23f'); }
+    g.manda('l', a.id, v.id, +g.agora().toFixed(3));
+    if (a.isPlayer) { g.feito('lancador'); g.ctl.shake = 0.14; g.hud.toast(g.input.touch ? 'VOOU! PULAR abre o paraquedas' : 'VOOU! Espaço abre o paraquedas', '#ffd23f'); }
     return true;
   }
   boom(v, own) {

@@ -1,6 +1,7 @@
 // Perfil do jogador (R.P., personagens, ranque), amigos e procura de partida.
 // O mesmo lobby funciona de três jeitos: com o servidor do site, na sala ao vivo do Claude ou só neste aparelho.
 import { PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
+import { SKINS_ARMA, extrasNovos, emDia, fimDa, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso } from './passe.js';
 import { ServidorLink, SalaLink } from './link.js';
 
 const ler = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
@@ -12,8 +13,10 @@ class Conta {
   constructor() { this.fns = {}; this.amigos = []; this.pedidos = []; this.grupo = null; this.logins = []; }
   // aviso que chegou antes de o jogo terminar de abrir espera por quem vai cuidar dele
   on(ev, fn) { (this.fns[ev] ||= []).push(fn); for (const d of this.cedo?.[ev]?.splice(0) || []) fn(d); return this; }
-  emit(ev, d) { if (!this.fns[ev] && ['dar', 'abuse'].includes(ev)) { ((this.cedo ||= {})[ev] ||= []).push(d); return; } for (const f of this.fns[ev] || []) f(d); }
+  emit(ev, d) { if (!this.fns[ev] && ['dar', 'abuse', 'vendas'].includes(ev)) { ((this.cedo ||= {})[ev] ||= []).push(d); return; } for (const f of this.fns[ev] || []) f(d); }
   tem(id) { return this.perfil.skins.includes(id); }
+  temArma(id) { return this.ex.armas.includes(id); }
+  prontos() { return prontos(this.ex); }
 }
 
 // ---------------------------------------------------------------- só este aparelho
@@ -32,6 +35,39 @@ export class ContaLocal extends Conta {
     const p = this.perfil;
     p.skins = [...new Set([INICIAL, ...(p.skins || [])])].filter((s) => s in PRECOS);
     if (!p.skins.includes(p.skin)) p.skin = INICIAL;
+    this.ex = { ...extrasNovos(), ...ler('resenha.extras') };
+    this.emDia();
+  }
+  // missões, passe e skins de arma ficam neste aparelho
+  emDia() { if (emDia(this.ex, 'aqui' + (this.perfil.partidas % 7 ? '' : 'x'))) gravar('resenha.extras', this.ex); this.ex.fim = fimDa(this.ex.passe.t); }
+  salvaEx() { gravar('resenha.extras', this.ex); this.salva(); }
+  async arma({ a, id, tipo }) {
+    const p = this.perfil, s = SKINS_ARMA[id];
+    if (a === 'tira') { usaArma(this.ex, tipo, null); this.salvaEx(); return {}; }
+    if (!s) return {};
+    if (!this.temArma(id)) {
+      if (!s.preco) return { erro: 'Essa skin vem no Passe da Resenha' };
+      if (p.rp < s.preco) return { erro: `Faltam ${s.preco - p.rp} R.P.` };
+      p.rp -= s.preco; daArma(this.ex, id);
+    }
+    usaArma(this.ex, s.arma, id);
+    this.salvaEx();
+    return {};
+  }
+  async feitos(f, modo) {
+    this.emDia();
+    const resumo = somaFeitos(this.ex, limpaFeitos(f), modo);
+    this.perfil.rp += resumo.rp; this.perfil.total += resumo.rp;
+    this.salvaEx();
+    return { resumo };
+  }
+  async passe({ a }) {
+    if (a !== 'pega') return { erro: 'O passe pago só existe no site do jogo' };
+    if (!this.prontos().length) return { erro: 'Nada para pegar ainda: jogue e suba de nível' };
+    const premios = pegaPasse(this.ex);
+    this.perfil.rp += premios.rp;
+    this.salvaEx();
+    return { premios };
   }
   salva() { gravar('resenha.perfil', this.perfil); this.emit('muda'); }
   async salvaNick(n) { this.perfil.nick = limpaNick(n); this.salva(); return {}; }
@@ -53,12 +89,12 @@ export class ContaLocal extends Conta {
     return { rp, dpr, antes, pr: p.pr };
   }
   async top() { const p = this.perfil; return [{ n: p.nick || 'Você', s: p.skin, total: p.total, pr: p.pr, v: p.vitorias, eu: true }]; }
-  eu(pets) { const p = this.perfil; return { n: p.nick || 'Você', s: p.skin, p: pets }; }
+  eu(pets) { const p = this.perfil; return { n: (this.cla ? `[${this.cla.sigla}] ` : '') + (p.nick || 'Você'), s: p.skin, p: pets, a: armasEmUso(this.ex.uso) }; }
   // partida contra bots neste aparelho
-  solo({ modo, tam = 1, pets, bots = VAGAS - 1, diff, skin }) {
+  solo({ modo, tam = modo === 'x4' ? 4 : 1, pets, bots = VAGAS - 1, diff, skin }) {
     const seed = semente(), eu = this.eu(pets);
     if (skin) eu.s = skin;
-    return { seed, modo, tam, eu: 0, diff: diff || difDe(modo, this.perfil.pr), elenco: montaElenco([[eu]], { total: bots + 1, tam, seed }), link: null };
+    return { seed, modo, tam, eu: 0, diff: diff || difDe(modo, this.perfil.pr), elenco: montaElenco([[eu]], { modo, ...(modo === 'x4' ? {} : { total: bots + 1 }), tam, seed }), link: null };
   }
   async procura(o) { return this.solo(o); }
   cancela() {}
@@ -79,7 +115,7 @@ export class ContaSala extends ContaLocal {
   }
   anuncia() {
     const p = this.perfil;
-    this.sala.presence({ n: p.nick || 'Convidado', s: p.skin, r: p.total, pr: p.pr, v: p.vitorias, q: this.q || 0, m: this.m || 0, g: this.g || 0, p: this.pets || 0, j: this.jogo ? 1 : 0 }).catch(() => {});
+    this.sala.presence({ n: p.nick || 'Convidado', s: p.skin, r: p.total, pr: p.pr, v: p.vitorias, q: this.q || 0, m: this.m || 0, g: this.g || 0, p: this.pets || 0, w: armasEmUso(this.ex.uso), j: this.jogo ? 1 : 0 }).catch(() => {});
   }
   livre() { if (this.jogo) { this.jogo = false; this.anuncia(); this.olha(); } }
   // por onde a partida conversa: uma sala só dela, se o Claude deixar, ou a sala principal com o código da partida
@@ -146,18 +182,18 @@ export class ContaSala extends ContaLocal {
       const g = [x];
       if (x.g) for (const o of [{ peer: eu, pr: this.presenca(), c: this.g?.c }, ...this.outros().map((p) => ({ peer: p.peer, pr: p.presence, c: p.presence.g?.c }))]) if (o.c === x.g && o.peer !== x.peer && !posto.has(o.peer) && g.length < tam) g.push(o);
       g.forEach((y) => posto.add(y.peer));
-      if (!cabem([...grupos, g], tam)) continue; // ilha cheia: vai na próxima
-      grupos.push(g.map((y) => ({ n: limpaNick(y.pr.n) || 'Convidado', s: PRECOS[y.pr.s] != null ? y.pr.s : INICIAL, p: y.pr.p | 0, id: y.peer })));
+      if (!cabem([...grupos, g], tam, modo)) continue; // ilha cheia: vai na próxima
+      grupos.push(g.map((y) => ({ n: limpaNick(y.pr.n) || 'Convidado', s: PRECOS[y.pr.s] != null ? y.pr.s : INICIAL, p: y.pr.p | 0, a: (Array.isArray(y.pr.w) ? y.pr.w : []).filter((k) => Object.hasOwn(SKINS_ARMA, k)).slice(0, 5), id: y.peer })));
     }
-    const seed = semente(), elenco = montaElenco(grupos, { tam, seed });
-    const m = { i: 'm' + seed.toString(36), s: seed, m: modo, d: tam, f: difDe(modo, this.perfil.pr), r: elenco.filter((e) => e.h).map((e) => [e.id, e.n, e.s, e.p | 0, elenco.indexOf(e)]) };
+    const seed = semente(), elenco = montaElenco(grupos, { tam, modo, seed });
+    const m = { i: 'm' + seed.toString(36), s: seed, m: modo, d: tam, f: difDe(modo, this.perfil.pr), r: elenco.filter((e) => e.h).map((e) => [e.id, e.n, e.s, e.p | 0, elenco.indexOf(e), e.a || []]) };
     this.jaVi.add(m.i);
     if (m.r.length < 2) return this.entra(m, 0);
     // testa se dá para abrir uma sala só da partida; os outros seguem a mesma escolha
     this.montando = true;
     this.canal(m.i, true).then((c) => [c, 1], async () => [await this.canal(m.i, false), 0]).then(([c, z]) => { this.montando = false; if (!this.q) return c.leave(); m.z = z; this.entra(m, m.r.findIndex((x) => x[0] === eu), c); });
   }
-  presenca() { const p = this.perfil; return { n: p.nick || 'Convidado', s: p.skin, p: this.pets || 0 }; }
+  presenca() { const p = this.perfil; return { n: p.nick || 'Convidado', s: p.skin, p: this.pets || 0, w: armasEmUso(this.ex.uso) }; }
   async entra(m, i, canal) {
     clearInterval(this.relogio);
     this.q = null; this.m = m; this.jogo = true;
@@ -166,8 +202,8 @@ export class ContaSala extends ContaLocal {
     // refaz o mesmo elenco que o primeiro da fila montou
     const vaga = new Map(m.r.map((x) => [x[4], x])), tam = timeOk(m.d), seed = m.s, eu = m.r[i][4];
     const grupos = [];
-    for (const x of m.r) { const t = (x[4] / tam) | 0; (grupos[t] ||= []).push({ n: x[1], s: x[2], p: x[3] }); }
-    const elenco = montaElenco(grupos.filter(Boolean), { tam, seed });
+    for (const x of m.r) { const t = (x[4] / tam) | 0; (grupos[t] ||= []).push({ n: x[1], s: x[2], p: x[3], a: x[5] || [] }); }
+    const elenco = montaElenco(grupos.filter(Boolean), { tam, modo: m.m, seed });
     let link = null;
     if (vaga.size > 1) { try { link = new SalaLink(canal || await this.canal(m.i, !!m.z), eu, elenco); } catch { link = null; } }
     const cfg = { seed, modo: m.m, tam, eu, diff: m.f, elenco, link };
@@ -191,7 +227,7 @@ export class ContaServidor extends Conta {
   }
   recebe(d) {
     if (!d || d.erro) return d || {};
-    if (d.perfil) { this.perfil = d.perfil; this.id = d.id; this.convidado = d.convidado; this.ligados = d.ligados || []; this.adm = !!d.adm; }
+    if (d.perfil) { this.perfil = d.perfil; this.id = d.id; this.convidado = d.convidado; this.ligados = d.ligados || []; this.adm = !!d.adm; this.vendas = d.vendas | 0; this.ex = d.ex; this.cla = d.cla; }
     if (d.logins) this.logins = d.logins;
     this.emit('muda');
     return d;
@@ -203,6 +239,10 @@ export class ContaServidor extends Conta {
     } catch { return { erro: 'Sem conexão com o servidor' }; }
   }
   salvaNick(nick) { return this.api('nick', { nick }); }
+  arma(o) { return this.api('arma', o); }
+  feitos(f) { return this.partida ? this.api('feitos', { m: this.partida, f }) : Promise.resolve({}); }
+  passe(o) { return this.api('passe', o); }
+  pedeCla(o) { return this.api('cla', o); }
   usa(skin) { this.perfil.skin = skin; this.emit('muda'); return this.api('usar', { skin }); }
   compra(skin) { return this.api('comprar', { skin }); }
   async cria(nick, senha) { const r = await this.api('conta', { nick, senha }); if (!r.erro) this.religa(); return r; }
@@ -233,7 +273,7 @@ export class ContaServidor extends Conta {
     else if (m.t === 'aviso') this.emit('erro', m.x);
     else if (m.t === 'saiu') { const f = this.achou; this.achou = null; f?.(null); this.emit('fila', null); }
     else if (m.t === 'partida') this.entra(m);
-    else if (m.t === 'dar' || m.t === 'abuse' || m.t === 'admin' || m.t === 'tira') this.emit(m.t, m);
+    else if (m.t === 'dar' || m.t === 'abuse' || m.t === 'admin' || m.t === 'tira' || m.t === 'vendas') this.emit(m.t, m);
   }
   viraAdm(chave) { return this.api('adm', { chave }); }
   pedeAdm(o) { return this.manda({ t: 'adm', ...o }); }
@@ -251,6 +291,7 @@ export class ContaServidor extends Conta {
   }
   cancela() { this.manda({ t: 'sai' }); const f = this.achou; this.achou = null; f?.(null); }
   async entra(m) {
+    this.partida = m.id;
     const link = new ServidorLink(location.origin.replace(/^http/, 'ws') + `/ws/partida/${m.id}?b=${m.b}`, m.eu, m.elenco.length);
     const ok = await Promise.race([link.pronto, new Promise((r) => setTimeout(r, 9000, false))]), f = this.achou;
     this.achou = null;

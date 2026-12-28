@@ -8,6 +8,9 @@ import { propMaterial } from './assets.js';
 import { followShadow } from './environment.js';
 import { makeDog, animateDog } from './pets.js';
 import { WEAPONS } from './config.js';
+import { skinMesh } from './armas.js';
+import { SKINS_ARMA } from './passe.js';
+import { weaponMeta } from './weapons.js';
 import { Telas, emblema } from './telas.js';
 import { ranqueDe, nivelDe, RANQUES, TIMES, timeOk } from './regras.js';
 
@@ -47,8 +50,8 @@ export function makeImages(R, models, decals) {
 
   R.setSize(192, 96, false);
   const ortho = new THREE.OrthographicCamera(-0.52, 0.52, 0.26, -0.26, 0.1, 10);
-  for (const type of Object.keys(WEAPONS)) {
-    const mesh = new THREE.Mesh(models.geometry(type), propMaterial());
+  for (const type of [...Object.keys(WEAPONS), ...Object.keys(SKINS_ARMA)]) {
+    const mesh = SKINS_ARMA[type] ? skinMesh(models, type) : new THREE.Mesh(models.geometry(type), propMaterial());
     const box = new THREE.Box3().setFromObject(mesh);
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const span = Math.max(size.z, size.y * 2) * 1.06;
@@ -85,8 +88,8 @@ const MODOS = {
 };
 
 export class Lobby {
-  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, onPlay, onChange }) {
-    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, onPlay, onChange });
+  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, icons, onPlay, onChange }) {
+    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, icons, onPlay, onChange });
     this.spot = new THREE.Vector3(-15, 0, 25.5);
     this.spot.y = world.colliders.supportY(this.spot.x, this.spot.z, 0.2, 60, 0.5, world.terrain.heightAt(this.spot.x, this.spot.z));
     this.t = 0;
@@ -240,7 +243,11 @@ export class Lobby {
     $('rede').className = c.online ? 'on' : '';
     $('rede').textContent = c.tipo === 'servidor' ? 'Online: contra jogadores de verdade' : c.tipo === 'sala' ? 'Sala ao vivo do Claude ligada' : 'Offline: partidas contra bots';
     this.setMates(time.map((m) => m.s));
-    this.telas.refaz('loja', 'ranque', 'conta');
+    const np = c.prontos().length;
+    $('nPasse').textContent = np;
+    $('nPasse').classList.toggle('hidden', !np);
+    this.telas.refaz('loja', 'ranque', 'conta', 'passe');
+    if (this.telas.aberta === 'amigos' && this.telas.amigosAba === 'cla' && !this.telas.criaCla && c.cla?.id !== this.telas.claMeu?.id) this.telas.cla(true);
   }
 
   character(id) {
@@ -262,6 +269,7 @@ export class Lobby {
     $('who').style.setProperty('--c', skin.ui);
     if (this.current) this.scene.remove(this.current.char.group);
     this.current = this.character(id);
+    if (this.naMao) this.current.anim.holder.add(this.naMao.mesh);
     if (this.active) this.scene.add(this.current.char.group);
     this.spin = 0;
     this.emoteT = 0;
@@ -271,6 +279,18 @@ export class Lobby {
     this.audio.pickup();
     this.effects?.confetti(this.spot, 50);
     this.cheer();
+  }
+
+  // skin de arma na mão do personagem, para ver de perto
+  mostraArma(id) {
+    if (this.naMao?.id === id || (!id && !this.naMao)) return;
+    this.naMao?.mesh.parent?.remove(this.naMao.mesh);
+    this.naMao = null;
+    if (!id) return;
+    const tipo = SKINS_ARMA[id].arma, mesh = skinMesh(this.models, id), d = WEAPONS[tipo];
+    this.naMao = { id, mesh, pose: { hold: d.hold, kick: 1, left: weaponMeta(this.models, tipo).left } };
+    this.current.anim.holder.add(mesh);
+    this.spin = 0.95; this.emoteT = 0;
   }
 
   // o time aparece junto no palco
@@ -317,6 +337,7 @@ export class Lobby {
   hide() {
     this.active = false;
     this.telas.abre(null);
+    $('pix').classList.add('hidden');
     $('lobby').classList.add('hidden');
     $('fila').classList.add('hidden');
     $('pause').classList.add('hidden');
@@ -335,11 +356,11 @@ export class Lobby {
     const g = current.char.group;
     g.position.copy(spot);
     g.rotation.y = this.spin;
-    const emote = this.emoteT > 0 ? EMOTES[this.emoteI] : null;
+    const emote = this.emoteT > 0 && !this.naMao ? EMOTES[this.emoteI] : null;
     this.emoteT -= dt;
     if (this.emoteT < -5) this.cheer();
     const idle = { mode: 'ground', speed: 0, dirX: 0, dirZ: 1, onGround: true, vy: 0, crouching: false, weapon: null, aiming: false, aimPitch: 0, reload: null };
-    current.anim.update(dt, { ...idle, emote, emoteTime: 4.2 - Math.max(0, this.emoteT) });
+    current.anim.update(dt, { ...idle, weapon: this.naMao?.pose || null, emote, emoteTime: 4.2 - Math.max(0, this.emoteT) });
     this.mates.forEach((m, i) => {
       const [x, z, r] = [[1.15, -0.55, -0.18], [-1.2, -0.6, 0.18], [2.1, -1.2, -0.3]][i];
       m.char.group.position.set(spot.x + x, spot.y, spot.z + z);

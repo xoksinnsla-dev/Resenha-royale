@@ -1,4 +1,5 @@
 // Personagem em jogo (jogador ou bot): física, inventário, armas, cura, dano e animação.
+import { skinMesh } from './armas.js';
 import * as THREE from 'three';
 import { createCharacter } from './characters.js';
 import { Animator } from './animator.js';
@@ -58,6 +59,7 @@ export class Actor {
     this.lastHurt = -10;
     this.hurtBy = null;
     this.meshes = new Map();
+    this.armas = {}; // skin escolhida para cada tipo de arma
     this.wmesh = null;
     this.meta = null;
     this.frame = (Math.random() * 3) | 0;
@@ -73,12 +75,12 @@ export class Actor {
     this.meta = null;
     const w = this.weapon;
     if (!w) return;
-    const key = w.type + w.rarity;
+    const pele = this.armas[w.type], key = pele || w.type + w.rarity;
     let m = this.meshes.get(key);
     if (!m) {
-      m = weaponMesh(this.game.models, w.type, w.rarity);
+      m = pele ? skinMesh(this.game.models, pele) : weaponMesh(this.game.models, w.type, w.rarity);
       // o Sapazana é criança: com ele toda arma é de brinquedo, de água
-      if (this.skin === 'sapazana') m.material = (this.game.toyMat ||= new THREE.MeshLambertMaterial({ color: '#19c6ee', emissive: '#0a4a63' }));
+      if (this.skin === 'sapazana' && !pele) m.material = (this.game.toyMat ||= new THREE.MeshLambertMaterial({ color: '#19c6ee', emissive: '#0a4a63' }));
       this.meshes.set(key, m);
     }
     this.wmesh = m;
@@ -250,7 +252,7 @@ export class Actor {
         this.shield = Math.min(100, this.shield + it.shield);
         this.healing = null;
         this.game.effects.sparkle(this.pos, it.shield ? '#54c8ff' : '#62f08a');
-        if (this.isPlayer) this.game.audio.heal(true);
+        if (this.isPlayer) { this.game.audio.heal(true); this.game.feito('curas'); }
       }
     }
     if (this.intent.reload) this.startReload();
@@ -264,7 +266,7 @@ export class Actor {
       if (this.cd > 0) return;
       this.cd = 1 / FISTS.rate;
       this.anim.punch();
-      if (!this.remote) this.game.net?.send('j', this.id);
+      if (!this.remote) this.game.manda('j', this.id);
       this.game.audio.swing(this.pos, this.isPlayer);
       melee(this.game, this);
       return;
@@ -366,7 +368,7 @@ export class Actor {
     if (this.flag) { this.flag.parent?.remove(this.flag); this.flag = null; }
     this.vel.set(0, 0, 0);
     info.drops ||= this.game.loot.inventory(this);
-    if (!this.remote && !info.far) this.game.net?.send('k', this.id, killer ? killer.id : -1, info.weapon || 0, info.head ? 1 : 0, info.drops);
+    if (!this.remote && !info.far) this.game.manda('k', this.id, killer ? killer.id : -1, info.weapon || 0, info.head ? 1 : 0, info.drops);
     this.game.onDeath(this, killer, info);
   }
 

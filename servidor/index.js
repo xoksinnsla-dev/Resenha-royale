@@ -9,7 +9,8 @@ export default {
     const url = new URL(req.url), rota = url.pathname, ws = req.headers.get('upgrade') === 'websocket';
     // só o próprio site conversa com o servidor
     const origem = req.headers.get('origin');
-    if ((ws || req.method === 'POST') && origem !== url.origin) return nao(403, 'Origem não permitida');
+    // (o aviso do Mercado Pago vem de fora; ele só faz o servidor ir conferir o pagamento)
+    if ((ws || req.method === 'POST') && origem !== url.origin && rota !== '/api/mp') return nao(403, 'Origem não permitida');
     if (rota.startsWith('/api/') || rota === '/ws/lobby') {
       const sul = req.cf?.continent === 'SA' ? 'sam' : undefined;
       return env.HUB.get(env.HUB.idFromName('hub'), sul && { locationHint: sul }).fetch(req);

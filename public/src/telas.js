@@ -1,6 +1,7 @@
 // Folhas do lobby: Personagens (loja), Ranqueada, Top, Amigos e Conta.
 import { SKINS } from './characters.js';
 import { POWERS } from './powers.js';
+import { maisTelas, brasao } from './telas2.js';
 import { PRECOS, HABILIDADES, RANQUES, TIMES, nivelDe, limpaNick, RP } from './regras.js';
 
 const $ = (id) => document.getElementById(id);
@@ -49,13 +50,16 @@ export class Telas {
   abre(nome) {
     this.aberta = nome;
     $('folha').classList.toggle('hidden', !nome);
+    $('folha').classList.toggle('larga', nome === 'passe');
     $('lobby').classList.toggle('folheando', !!nome);
     $('jogo').classList.toggle('hidden', !!nome && $('app').classList.contains('land'));
     document.querySelectorAll('#menu button').forEach((b) => b.classList.toggle('on', b.dataset.tela === nome));
     // fora da loja, no palco fica quem está em uso
+    if (nome !== 'loja') this.l.mostraArma(null);
+    else if (this.lojaAba === 'armas') this.l.mostraArma(this.armaSel || 'ouro');
     if (nome !== 'loja' && this.l.active && this.l.shown !== this.l.conta.perfil.skin) this.l.view(this.l.conta.perfil.skin, false);
     if (!nome) return;
-    $('folhaT').textContent = { loja: 'Personagens', ranque: 'Ranqueada', top: 'Top da resenha', amigos: 'Amigos', conta: 'Sua conta' }[nome];
+    $('folhaT').textContent = { passe: 'Passe da Resenha', loja: 'Loja', ranque: 'Ranqueada', top: 'Top da resenha', amigos: 'Amigos e clã', conta: 'Sua conta' }[nome];
     $('corpo').scrollTop = 0;
     this[nome]();
   }
@@ -70,6 +74,7 @@ export class Telas {
 
   // ---------- personagens ----------
   loja() {
+    if (this.lojaAba === 'armas') return this.armas();
     const l = this.l, c = l.conta, p = c.perfil, sel = l.shown;
     const grade = el('div', { id: 'skins', role: 'radiogroup', 'aria-label': 'Personagens' }, ...Object.keys(PRECOS).map((id) => {
       const s = SKINS.find((k) => k.id === id), tem = c.tem(id), uso = p.skin === id;
@@ -80,7 +85,7 @@ export class Telas {
     const botao = el('button', { type: 'button', class: 'big', disabled: (tem && p.skin === sel) || (!tem && falta > 0) || !!this.ocupado, onclick: () => this.compra(sel, tem) },
       tem ? (p.skin === sel ? 'EM USO' : 'USAR') : falta > 0 ? `FALTAM ${num(falta)}` : `COMPRAR · ${num(preco)}`);
     const pets = el('div', { class: 'seg', 'aria-label': 'Pets' }, ...[['petAdm', 'Dog do ADM: mais dano com pouca vida'], ['petOrelha', 'Orelha: salva você uma vez']].map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(l.settings[k] !== false), onclick: () => { this.som(); l.settings[k] = l.settings[k] === false; l.placeDogs(); l.onChange(); l.conta.avisaPets?.(l.pets); this.loja(); } }, t)));
-    this.poe(grade, el('h4', {}, 'Pets que vão com você'), pets,
+    this.poe(this.lojaAbas('gente'), grade, el('h4', {}, 'Pets que vão com você'), pets,
       el('div', { id: 'ficha' }, el('b', {}, POWERS[sel].name), el('p', {}, HABILIDADES[sel]),
         el('div', {}, botao, tem ? null : el('button', { type: 'button', class: 'mini', onclick: () => { this.som(); l.play(sel); } }, 'Testar no treino'))));
   }
@@ -109,11 +114,12 @@ export class Telas {
   // ---------- top ----------
   async top() {
     const c = this.l.conta, ordem = this.ordem ||= 'rp', vez = (this.vez = (this.vez || 0) + 1);
-    const abas = el('div', { class: 'seg' }, ...[['rp', 'Mais R.P.'], ['pr', 'Maior ranque']].map(([o, t]) => el('button', { type: 'button', 'aria-pressed': String(o === ordem), onclick: () => { this.som(); this.ordem = o; this.top(); } }, t)));
+    const abas = el('div', { class: 'seg' }, ...[['rp', 'Mais R.P.'], ['pr', 'Maior ranque'], ['cla', 'Clãs']].map(([o, t]) => el('button', { type: 'button', 'aria-pressed': String(o === ordem), onclick: () => { this.som(); this.ordem = o; this.lista = null; this.top(); } }, t)));
     if (!this.lista) this.poe(abas, el('p', { class: 'nota' }, 'Buscando a lista…'));
     const lista = await c.top(ordem);
     if (vez !== this.vez || this.aberta !== 'top') return;
     this.lista = lista;
+    if (ordem === 'cla') return this.poe(abas, el('div', { class: 'lista' }, ...lista.filter((x) => x.sigla).map((x, i) => el('div', { class: 'linha' + (c.cla?.id === x.id ? ' eu' : '') }, el('i', {}, String(i + 1)), brasao(x.s, x.c), el('div', {}, el('b', {}, `${x.nome} [${x.sigla}]`), el('small', {}, `${x.gente}/30 pessoas`)), el('strong', {}, num(x.pontos))))), el('p', { class: 'nota' }, c.tipo === 'servidor' ? 'Os pontos somam o que cada pessoa ganhou em partida depois de entrar no clã.' : 'O Top de clãs aparece no site do jogo.'));
     lista.sort((a, b) => (ordem === 'pr' ? b.pr - a.pr : b.total - a.total));
     this.poe(abas, el('div', { class: 'lista' }, ...lista.slice(0, 100).map((x, i) => {
       const n = nivelDe(x.pr | 0);
@@ -131,7 +137,8 @@ export class Telas {
       el('div', {}, el('b', {}, a.n), el('small', {}, emblema(n), a.on ? el('span', { class: 'ok' }, a.jogando ? 'jogando agora' : 'online') : 'offline')), el('div', {}, ...acoes));
   }
   amigos() {
-    const c = this.l.conta, kids = [], bt = (t, k, fn) => el('button', { type: 'button', class: 'mini ' + k, onclick: () => { this.som(); fn(); } }, t);
+    if (this.amigosAba === 'cla') return this.cla();
+    const c = this.l.conta, kids = [this.amigosAbas('amigos')], bt = (t, k, fn) => el('button', { type: 'button', class: 'mini ' + k, onclick: () => { this.som(); fn(); } }, t);
     const time = c.grupo?.membros.filter((m) => !m.eu) || [], junto = new Set(time.map((m) => m.id));
     const chama = (a) => (junto.has(a.id) ? el('span', { class: 'ok' }, 'no seu time') : a.on && !a.jogando && time.length < 3 ? bt('Chamar pro time', 'sim', () => { c.convida(a.id); this.l.recado(`Convite enviado para ${a.n}`); }) : null);
     if (time.length) kids.push(el('div', { class: 'convida' }, el('span', {}, `Seu ${TIMES[time.length + 1].toLowerCase()}: você, ${time.map((m) => m.n).join(', ')}`), bt('Sair do time', 'nao', () => { c.sairGrupo(); this.refaz('amigos'); })));
@@ -198,3 +205,4 @@ export class Telas {
     }));
   }
 }
+maisTelas(Telas, el, emblema);

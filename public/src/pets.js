@@ -116,7 +116,7 @@ export class Pets {
     const pet = this.list.find((q) => q.kind === 'orelha');
     if (!pet || this.orelhaUsed) return false;
     this.orelhaUsed = true;
-    if (p.isPlayer) { p.hp = 100; p.burnT = 0; this.game.net?.send('a', p.id); }
+    if (p.isPlayer) { p.hp = 100; p.burnT = 0; this.game.manda('a', p.id); }
     this.list.splice(this.list.indexOf(pet), 1);
     const wings = angelParts();
     pet.dog.add(wings);
