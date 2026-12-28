@@ -364,7 +364,9 @@ export class Vehicles {
       else if (inp.y > 0.12) v.speed += (v.speed < 0 ? 24 : k.accel) * inp.y * dt;
       else if (inp.y < -0.12) v.speed += (v.speed > 0 ? 24 : k.accel * 0.6) * inp.y * dt;
       else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (a ? 5 : 9) * dt);
-      v.speed = clamp(v.speed, -k.rev, k.max * boost);
+      const fd = Math.abs(v.speed) > 2 ? g.clima.fundura(v.pos.x, v.pos.z) : 0;
+      v.speed = clamp(v.speed, -k.rev, k.max * boost * (1 - Math.min(0.4, fd * 0.7)));
+      if (Math.abs(v.speed) > 8 && g.camDist(v.pos) < 50 && Math.random() < 0.6 && (fd > 0.05 || g.clima.e.molha > 0.5)) g.effects.burst(_o.set(v.pos.x - Math.sin(v.yaw) * 1.2, v.pos.y + fd + 0.1, v.pos.z - Math.cos(v.yaw) * 1.2), fd > 0.1 ? 6 : 2, ['#dbe8f2', '#a9bccb', '#8a7a66'], { speed: 3, up: 2, size: 0.09, life: 0.5, g: 9 });
       const grip = clamp(v.speed / 6, -1, 1);
       v.yaw -= inp.x * k.turn * grip * dt;
       if (far) {

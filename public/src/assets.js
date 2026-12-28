@@ -1,6 +1,6 @@
 // Modelos 3D (cores por vértice) e ferramentas para juntar geometrias estáticas.
 import * as THREE from 'three';
-import { WIND } from './environment.js';
+import { WIND, CEU } from './environment.js';
 
 const bytes = (b64) => {
   const s = atob(b64), u = new Uint8Array(s.length);
@@ -33,7 +33,15 @@ export class Models {
       nrm[i] = N[i] / 127;
       col[i] = LIN[C[i]];
     }
-    if (name.startsWith('bld')) for (let i = 0; i < n; i++) col[i] = Math.pow(col[i], 0.8); // prédios um pouco mais claros
+    if (name.startsWith('bld')) {
+      for (let i = 0; i < n; i++) col[i] = Math.pow(col[i], 0.8); // prédios um pouco mais claros
+      // vidraça escura azulada: marca com uma cor só, para acender de noite (só peça pequena; parede azul não conta)
+      const vidro = (i) => { const r = C[i * 3], b = C[i * 3 + 2]; return b > r * 1.32 && b - r > 22 && b > 55 && b < 165; }, d = (a, b) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
+      for (let t = 0; t < I.length; t += 3) {
+        const [a, b, c] = [I[t], I[t + 1], I[t + 2]];
+        if (vidro(a) && vidro(b) && vidro(c) && Math.max(d(a, b), d(b, c), d(a, c)) < 1.75) for (const v of [a, b, c]) col.set(JANELA, v * 3);
+      }
+    }
     g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
@@ -51,11 +59,43 @@ export class Models {
   }
 }
 
+export const JANELA = [0.061, 0.112, 0.153];
+// chuva em tudo que é cenário: escurece, brilha com o céu e, de noite, as janelas da cidade acendem
+export function molhado(sh) {
+  Object.assign(sh.uniforms, { uMolha: CEU.molha, uNoite: CEU.noite, uCeuM: CEU.meio });
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vChao;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_INSTANCING
+        vChao = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
+      #else
+        vChao = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+      #endif`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uMolha, uNoite; uniform vec3 uCeuM; varying vec3 vChao;')
+    .replace('#include <opaque_fragment>', `
+      #ifdef USE_COLOR
+      if ( uNoite > 0.02 && abs( vColor.r - ${JANELA[0]} ) + abs( vColor.g - ${JANELA[1]} ) + abs( vColor.b - ${JANELA[2]} ) < 0.006 ) {
+        float jan = fract( sin( dot( floor( vChao * vec3( 0.62, 0.38, 0.62 ) ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+        outgoingLight += vec3( 1.0, 0.66, 0.26 ) * step( 0.45, jan ) * uNoite * ( 0.7 + 0.5 * jan );
+      }
+      #endif
+      if ( uMolha > 0.01 ) {
+        vec3 nM = inverseTransformDirection( normal, viewMatrix );
+        float cima = clamp( nM.y, 0.0, 1.0 );
+        vec3 vM = normalize( cameraPosition - vChao );
+        float fr = pow( 1.0 - clamp( dot( nM, vM ), 0.0, 1.0 ), 4.0 );
+        outgoingLight *= 1.0 - uMolha * ( 0.14 + 0.24 * cima );
+        outgoingLight += uCeuM * uMolha * ( 0.05 * cima + fr * ( 0.16 + 0.42 * cima ) );
+      }
+      #include <opaque_fragment>`);
+}
 let _propMat = null, _cheap = false;
 // no celular fraco usamos um material mais barato
 export function setCheapMaterials(v) { _cheap = v; }
 export function propMaterial() {
-  if (!_propMat) _propMat = _cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 });
+  if (_propMat) return _propMat;
+  _propMat = _cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 });
+  _propMat.onBeforeCompile = molhado;
+  _propMat.customProgramCacheKey = () => 'cenario';
   return _propMat;
 }
 
@@ -63,13 +103,13 @@ const colorCache = new Map();
 let _vegMat = null, _grassMat = null;
 // vento: a copa balança mais que o tronco, cada planta no seu ritmo
 const windy = (shader, amount) => {
-  shader.uniforms.uWind = WIND;
-  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;')
+  shader.uniforms.uWind = WIND; shader.uniforms.uVento = CEU.vento;
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind, uVento;')
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         float wp = instanceMatrix[3].x * 0.17 + instanceMatrix[3].z * 0.13;
         float gust = sin( uWind * 0.6 + wp * 0.35 ) * 0.5 + 0.8;
-        float bend = ${amount} * position.y * position.y * gust;
+        float bend = ${amount} * position.y * position.y * gust * uVento;
         transformed.x += ( sin( uWind * 1.7 + wp ) + sin( uWind * 4.3 + wp * 3.0 + position.y ) * 0.25 ) * bend;
         transformed.z += cos( uWind * 1.3 + wp * 1.4 ) * bend * 0.7;
       #endif`);
@@ -80,6 +120,7 @@ export function vegMaterial() {
   _vegMat = propMaterial().clone();
   _vegMat.onBeforeCompile = (shader) => {
     windy(shader, '0.0032');
+    molhado(shader);
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', `void main() {
       float camDist = length(vViewPosition);
       if (camDist < 4.2 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > smoothstep(2.0, 4.2, camDist)) discard;`);
@@ -90,7 +131,7 @@ export function vegMaterial() {
 export function grassMaterial() {
   if (_grassMat) return _grassMat;
   _grassMat = propMaterial().clone();
-  _grassMat.onBeforeCompile = (shader) => windy(shader, '0.35');
+  _grassMat.onBeforeCompile = (shader) => { windy(shader, '0.35'); molhado(shader); };
   _grassMat.customProgramCacheKey = () => 'capim';
   return _grassMat;
 }

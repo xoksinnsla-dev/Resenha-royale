@@ -351,6 +351,37 @@ export class GameAudio {
     this.windNode.f.frequency.setTargetAtTime(300 + level * 500, this.ctx.currentTime, 0.2);
   }
 
+  // chuva: chiado contínuo; dentro de casa fica abafado
+  chuva(level, dentro) {
+    if (!this.ctx) return;
+    if (!this.rain) {
+      if (level <= 0 || this.ctx.state !== 'running') return;
+      const src = this.ctx.createBufferSource(), g = this.ctx.createGain(), a = this.ctx.createBiquadFilter(), b = this.ctx.createBiquadFilter(), gb = this.ctx.createGain();
+      src.buffer = this.noise; src.loop = true;
+      a.type = 'lowpass'; a.frequency.value = 5200; b.type = 'lowpass'; b.frequency.value = 260; gb.gain.value = 0.9; g.gain.value = 0;
+      src.connect(a).connect(g); src.connect(b).connect(gb).connect(g); g.connect(this.master); src.start();
+      this.rain = { g, a };
+    }
+    const t = this.ctx.currentTime;
+    this.rain.g.gain.setTargetAtTime(this.sound ? level * (dentro ? 0.085 : 0.12) : 0, t, 0.4);
+    this.rain.a.frequency.setTargetAtTime(dentro ? 900 : 5200, t, 0.25);
+  }
+  trovao(d) {
+    if (!this.ready()) return;
+    const k = Math.max(0.25, 1 - d / 420), out = this.chain((Math.random() - 0.5) * 1.2, 0.75 * k);
+    if (d < 190) this.burst(out, { dur: 0.35, type: 'highpass', f0: 1800, f1: 700, vol: 0.7 });
+    for (let i = 0; i < 5; i++) this.burst(out, { t: i * (0.22 + Math.random() * 0.3), dur: 0.9 + Math.random() * 0.9, f0: 420 - i * 45, f1: 50, vol: 1.5 - i * 0.22, rate: 0.6 });
+    this.tone(out, { dur: 1.8, f0: 62, f1: 28, type: 'sine', vol: 0.9, attack: 0.04 });
+  }
+  poca(pos, own, funda) {
+    if (!this.ready('poca' + (own ? 'o' : 'x'), 0.09)) return;
+    const a = own ? { g: 1, p: 0 } : this.place(pos, 26);
+    if (!a) return;
+    const out = this.chain(a.p, (own ? 0.16 : 0.3 * a.g) * (funda ? 1.6 : 1));
+    this.burst(out, { dur: funda ? 0.2 : 0.1, type: 'bandpass', f0: 1700 + Math.random() * 600, f1: 500, q: 0.8, vol: 1 });
+    this.burst(out, { dur: 0.06, f0: 700, f1: 160, vol: 0.8 });
+  }
+
   // batida de funk do lobby (agendada um pouco à frente)
   music(on) {
     this.playing = on;

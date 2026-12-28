@@ -22,6 +22,8 @@ export class Builder {
     this.animated = [];
     this.footprints = [];
     this.plants = [];
+    this.postes = []; // lâmpadas que acendem de noite
+    this.casas = [];
     this.R = rng(seed);
   }
   pick(a) { return a[(this.R() * a.length) | 0]; }
@@ -55,6 +57,7 @@ export class Builder {
   prop(name, x, y, z, ry = 0, s = 1, opts = {}) {
     const { collide = true, shrink = 0, height = null, tint = null } = opts;
     if (y === null) y = this.ground(x, z);
+    if (name === 'lamp') this.postes.push({ x: x + Math.sin(ry) * 0.53, y, z: z + Math.cos(ry) * 0.53, h: y + 4.72 });
     this.batch(x, z).add(this.models.geometry(name), placeMatrix(x, y, z, ry, s), tint);
     if (!collide) return;
     const { min, max } = this.models.info(name);
@@ -198,6 +201,7 @@ export function house(B, cx, cz, r, o = {}) {
   B.terrain.addPad(cx - hw - 1.2, cz - hd - 1.2, cx + hw + 1.2, cz + hd + 1.2, y);
   B.reserve(cx - hw - 2.5, cz - hd - 2.5, cx + hw + 2.5, cz + hd + 2.5);
   B.footprints.push({ x: cx, z: cz, w: hw * 2, d: hd * 2, color: o.roof || '#c4503c' });
+  B.casas.push({ x: cx, y, z: cz, w: hw, d: hd, h: H });
   const F = B.frame(cx, y, cz, rot);
   const color = o.wall || B.pick(WALLS), roof = o.roof || B.pick(ROOFS), trim = o.trim || '#fdfbf5';
   const floorC = o.floor || B.pick(['#b9895c', '#a8774e', '#c9a074', '#9a8b80']);

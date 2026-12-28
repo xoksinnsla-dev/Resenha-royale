@@ -506,6 +506,7 @@ export function arena(B) {
   for (const [px, pz] of [[-26, -20], [26, -20], [-26, 20], [26, 20]]) {
     F.cyl(px, 0, pz, 0.28, 0.18, 12, '#9aa1ab', 8, true);
     F.box(px - 1.1, 12, pz - 0.2, px + 1.1, 13, pz + 0.2, '#3c404a');
+    B.postes.push({ x: cx + px * 0.52, y, z: cz + pz * 0.42, h: y + 12.5, r: 17 }); // refletor do campo
     for (let k = -0.75; k <= 0.8; k += 0.5) F.box(px + k - 0.18, 12.2, pz + (pz < 0 ? 0.2 : -0.24), px + k + 0.18, 12.8, pz + (pz < 0 ? 0.24 : -0.2), '#fff7cc');
   }
   // placar

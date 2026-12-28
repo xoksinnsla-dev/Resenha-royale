@@ -1,5 +1,6 @@
 // Efeitos: clarão do tiro, traçantes, faíscas, marcas, cápsulas e confete.
 import * as THREE from 'three';
+import { CEU } from './environment.js';
 
 function starTexture() {
   const c = document.createElement('canvas');
@@ -145,7 +146,7 @@ export class Effects {
   }
 
   dust(pos, n = 5) {
-    this.burst(pos, n, ['#d8cfb8', '#c2b596', '#e8e1cf'], { speed: 1.4, up: 0.4, size: 0.1, life: 0.45, g: 1, drag: 3 });
+    this.burst(pos, n, CEU.noite.value > 0.5 ? ['#5c5a5e', '#4c4a50', '#6b6868'] : ['#d8cfb8', '#c2b596', '#e8e1cf'], { speed: 1.4, up: 0.4, size: 0.1, life: 0.45, g: 1, drag: 3 });
   }
 
   casing(pos, rightX, rightZ, floor) {

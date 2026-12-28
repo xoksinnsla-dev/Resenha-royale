@@ -44,7 +44,7 @@ export class BotBrain {
   canSee(o) {
     const a = this.a, dx = o.pos.x - a.pos.x, dz = o.pos.z - a.pos.z, d = Math.hypot(dx, dz);
     if (o.invisT > 0) return false;
-    const max = this.game.diff.range * (o.crouching ? 0.65 : 1) * (this.game.time - o.lastShot < 1.5 ? 1.35 : 1);
+    const C = this.game.clima.e, max = this.game.diff.range * (1 - 0.22 * C.noite - 0.16 * C.chuva) * (o.crouching ? 0.65 : 1) * (this.game.time - o.lastShot < 1.5 ? 1.35 : 1);
     if (d > max) return false;
     if (d > 9 && this.target !== o && Math.abs(angleDiff(Math.atan2(dx, dz), a.yaw)) > 1.15) return false;
     a.eye(_a);

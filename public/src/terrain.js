@@ -1,6 +1,6 @@
 // Relevo da ilha: grade de alturas, textura pintada em canvas e malhas por setor.
 import * as THREE from 'three';
-import { WIND } from './environment.js';
+import { WIND, CEU } from './environment.js';
 import { HALF, POIS, POI, ROADS, noise, fbm, smooth, lerp, clamp, coastRadius, hash2, rng } from './layout.js';
 
 export const N = 257;
@@ -251,17 +251,70 @@ export class Terrain {
     const mat = new THREE.MeshLambertMaterial({ map: texture });
     const detail = detailTexture();
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.detailMap = { value: detail };
-      sh.uniforms.uWind = WIND;
+      Object.assign(sh.uniforms, { detailMap: { value: detail }, uWind: WIND, uSol: CEU.sol, uMolha: CEU.molha, uLama: CEU.lama, uAgua: CEU.agua, uChuva: CEU.chuva, uHor: CEU.horizonte, uMeio: CEU.meio, uZen: CEU.zenite, uAstro: CEU.astro, uBrilho: CEU.brilho, uNuvem: CEU.nuvem });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvMundo = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D detailMap; uniform float uWind;')
-        .replace('#include <map_fragment>', `#include <map_fragment>
+        .replace('#include <common>', `#include <common>
+          uniform sampler2D detailMap; uniform float uWind, uSol, uMolha, uLama, uAgua, uChuva, uNuvem; uniform vec3 uHor, uMeio, uZen, uAstro, uBrilho; varying vec3 vMundo;
+          float gPoca, gLama, gVerde;
+          // anéis das gotas caindo na água
+          vec2 gotas( vec2 p, float t ) {
+            vec2 n = vec2( 0.0 );
+            for ( int i = 0; i < CAMADAS; i ++ ) {
+              vec2 q = p * ( 1.7 + float( i ) * 1.1 ) + float( i ) * 7.3, c = floor( q ), f = fract( q ) - 0.5;
+              float h = fract( sin( dot( c, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ), k = fract( t * 1.25 + h );
+              vec2 d = f - ( vec2( h, fract( h * 57.3 ) ) - 0.5 ) * 0.5;
+              float l = length( d ), r = k * 0.42;
+              n += d / max( l, 0.001 ) * sin( ( l - r ) * 52.0 ) * smoothstep( 0.085, 0.0, abs( l - r ) ) * ( 1.0 - k );
+            }
+            return n;
+          }`)
+        .replace('#include <map_fragment>', `
+          vec4 texel = texture2D( map, vMapUv );
+          diffuseColor.rgb *= texel.rgb;
           float det = texture2D(detailMap, vMapUv * 150.0).r * 0.62 + texture2D(detailMap, vMapUv * 37.0).r * 0.38;
           float fine = texture2D(detailMap, vMapUv * 520.0).r;
           diffuseColor.rgb *= 1.0 + (det - 0.5) * 0.95 + (fine - 0.5) * 0.34;
-          // sombra das nuvens passeando pela ilha
+          gPoca = 0.0; gLama = 0.0;
+          gVerde = clamp( ( texel.g - max( texel.r, texel.b ) ) * 14.0, 0.0, 1.0 );
+          if ( uMolha > 0.01 ) {
+            vec2 P = vMundo.xz;
+            float plano = smoothstep( 0.955, 0.992, inverseTransformDirection( normalize( vNormal ), viewMatrix ).y ) * smoothstep( 0.9, 1.5, vMundo.y );
+            float n1 = texture2D( detailMap, P * 0.0043 ).r * 0.55 + texture2D( detailMap, P * 0.019 ).r * 0.45;
+            float n2 = texture2D( detailMap, P * 0.0061 + 0.37 ).r * 0.5 + texture2D( detailMap, P * 0.023 + 0.11 ).r * 0.38 + det * 0.12;
+            // a grama abre em lama, começando pelos pedaços mais fracos
+            gLama = gVerde * smoothstep( 0.66 - 0.34 * uLama, 0.74 - 0.30 * uLama, n1 + ( det - 0.5 ) * 0.22 ) * min( 1.0, uLama * 2.5 );
+            diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.105, 0.058, 0.029 ) * ( 0.55 + 0.95 * det ), gLama * 0.94 );
+            float lim = 0.66 - 0.155 * uAgua - gLama * 0.03;
+            gPoca = plano * smoothstep( lim, lim + 0.022, n2 ) * smoothstep( 0.02, 0.12, uAgua );
+            float beira = plano * smoothstep( lim - 0.07, lim, n2 ) * smoothstep( 0.02, 0.12, uAgua );
+            diffuseColor.rgb *= 1.0 - uMolha * ( 0.3 + 0.1 * gVerde + 0.18 * beira );
+            // fundo da poça: água barrenta na terra, escura no asfalto
+            diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb * 0.42, vec3( 0.066, 0.045, 0.026 ), max( gVerde, gLama ) * 0.8 ), gPoca );
+          }
+          // sombra das casas e árvores (pintada no alfa) e das nuvens passeando pela ilha: só existem com sol
+          diffuseColor.rgb *= mix( vec3( 1.0 ), mix( vec3( 0.6, 0.625, 0.7 ), vec3( 1.0 ), smoothstep( 0.6, 1.0, texel.a ) ), uSol );
           float cloud = texture2D(detailMap, vMapUv * 1.6 + vec2(uWind * 0.0016, uWind * 0.0007)).r;
-          diffuseColor.rgb *= 1.0 - 0.26 * smoothstep(0.53, 0.68, cloud);`);
+          diffuseColor.rgb *= 1.0 - 0.26 * uSol * smoothstep(0.53, 0.68, cloud);`)
+        .replace('#include <opaque_fragment>', `
+          if ( uMolha > 0.01 ) {
+            vec3 vV = cameraPosition - vMundo; float dV = length( vV ); vV /= dV;
+            vec3 nA = vec3( ( det - 0.5 ) * 0.10 * ( 1.0 - gPoca ), 1.0, ( fine - 0.5 ) * 0.10 * ( 1.0 - gPoca ) );
+            if ( uChuva > 0.02 && dV < 26.0 && gPoca > 0.1 ) nA.xz += gotas( vMundo.xz, uWind ) * 0.42 * uChuva * smoothstep( 26.0, 12.0, dV );
+            nA.xz += vec2( sin( vMundo.x * 1.7 + uWind * 1.6 ), cos( vMundo.z * 1.9 - uWind * 1.3 ) ) * 0.012 * gPoca;
+            nA = normalize( nA );
+            float fr = 0.025 + 0.975 * pow( 1.0 - clamp( dot( nA, vV ), 0.0, 1.0 ), 5.0 );
+            vec3 rf = reflect( -vV, nA );
+            vec3 ceuR = mix( mix( uHor, uMeio, smoothstep( 0.0, 0.22, rf.y ) ), uZen, smoothstep( 0.22, 0.85, rf.y ) );
+            ceuR = mix( ceuR, uHor * 0.8, uNuvem * 0.5 );
+            float esp = max( gPoca, uMolha * mix( 0.05 + 0.17 * gLama, 0.2, 1.0 - gVerde ) * ( 0.4 + 1.2 * fine ) );
+            outgoingLight = mix( outgoingLight, ceuR, clamp( ( fr * 1.5 + 0.09 * gPoca ) * esp, 0.0, 0.93 ) );
+            float gl = max( dot( rf, uAstro ), 0.0 );
+            outgoingLight += uBrilho * ( pow( gl, 420.0 ) * 5.0 * gPoca + pow( gl, 38.0 ) * 0.22 * esp ) * ( 1.0 - uNuvem );
+          }
+          #include <opaque_fragment>`);
+      sh.fragmentShader = `#define CAMADAS ${window.__gfx?.lite ? 1 : 2}\n` + sh.fragmentShader;
     };
     const meshes = [];
     const Q = 32;

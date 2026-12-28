@@ -23,8 +23,8 @@ import { Quatro } from './x4.js';
 
 const _p = new THREE.Vector3();
 export class Game {
-  constructor({ scene, camera, lights, world, models, decals, audio, input, hud }) {
-    Object.assign(this, { scene, camera, lights, world, models, decals, audio, input, hud });
+  constructor({ scene, camera, lights, world, models, decals, audio, input, hud, clima }) {
+    Object.assign(this, { scene, camera, lights, world, models, decals, audio, input, hud, clima });
     this.running = false;
     this.ev = new Eventos(audio);
     this.view = 260;
@@ -100,6 +100,7 @@ export class Game {
     if (!this.x4) this.hud.banner(time.length === 1 ? 'VOCÊ E ' + time[0].name.toUpperCase() : time.length ? `SEU ${NOME_TIME[this.tam].toUpperCase()} ESTÁ PRONTO` : 'PREPARE-SE!', time.length > 1 ? time.map((m) => m.name).join(', ') + ' e você' : gente > 1 ? `${gente} jogadores e ${this.total - gente} bots na ilha` : this.input.touch ? 'Toque em PULAR quando quiser saltar' : 'Aperte ESPAÇO para saltar do dirigível', '#ffd23f', 4);
     this.audio.horn();
     this.running = true;
+    this.clima.comeca(this);
   }
 
   // evento da partida: vai para os outros aparelhos (quando tem gente)
@@ -142,6 +143,7 @@ export class Game {
     if (!this.root) return;
     if (this.partying) { this.audio.music(false); this.audio.musicGain.gain.value = 0.22; this.partying = false; }
     this.running = false;
+    this.clima.acaba();
     this.net?.close();
     this.net = null;
     this.ev.acaba();
@@ -385,6 +387,7 @@ export class Game {
     this.audio.setListener(camera.position.x, camera.position.z, this.ctl.yaw);
     this.audio.wind(p.alive && (p.mode === 'skydive' || p.mode === 'parachute') ? Math.min(1, Math.abs(p.vel.y) / 28 + 0.15) : p.mode === 'plane' ? 0.12 : 0);
     followShadow(this.lights, focus.x, focus.y, focus.z);
+    this.clima.update(dt, focus);
     this.hud.update(dt);
     this.party(focus);
     this.net?.flush(dt);

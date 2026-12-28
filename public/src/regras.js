@@ -151,6 +151,8 @@ export const EVENTOS = {
   itens: { nome: 'Chuva de itens', txt: 'Armas e curas caindo do céu', cor: '#3fe08f' },
   meteoro: { nome: 'Chuva de meteoros', txt: 'Saia de cima dos círculos vermelhos', cor: '#ff5d4a' },
   chefe: { nome: 'Chamar o Capivarão', txt: 'O chefão caiu no mapa: quem derrotar ganha arma lendária', cor: '#ffb224', fixo: 0 },
+  chuva: { nome: 'Tempestade', txt: 'Chuva forte, raios, lama e alagamento', cor: '#6fb7ff' },
+  noite: { nome: 'Virar noite', txt: 'Escureceu: as luzes da ilha acenderam', cor: '#7d8bff' },
   danca: { nome: 'Todo mundo dança', txt: 'Ninguém atira, só samba', cor: '#ff9df0', fixo: 8 },
   cura: { nome: 'Cura geral', txt: 'Vida e escudo cheios para todos', cor: '#7dffb2', fixo: 0 },
 };

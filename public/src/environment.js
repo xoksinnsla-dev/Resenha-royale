@@ -8,6 +8,13 @@ export const HORIZON = new THREE.Color('#c9dcea');
 
 // relógio do vento, dividido entre todos os materiais de planta
 export const WIND = { value: 0 };
+// o tempo que está fazendo: um só conjunto de valores para o chão, as casas, as plantas, o mar e o céu
+export const CEU = {
+  luz: { value: 1 }, sol: { value: 1 }, noite: { value: 0 }, nuvem: { value: 0 }, raio: { value: 0 },
+  vento: { value: 1 }, molha: { value: 0 }, lama: { value: 0 }, agua: { value: 0 }, chuva: { value: 0 },
+  horizonte: { value: HORIZON }, meio: { value: new THREE.Color('#8dbfe8') }, zenite: { value: new THREE.Color('#2a68b8') },
+  astro: { value: SUN_DIR.clone() }, brilho: { value: new THREE.Color(1, 0.86, 0.6) },
+};
 
 // cor de cinema: contraste em curva, sombras levemente frias, luzes quentes e verdes menos neon
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
@@ -35,12 +42,12 @@ export function makeSky(quality = 2) {
     side: THREE.BackSide, depthWrite: false, fog: false,
     defines: { OCT: quality > 1 ? 5 : 3 },
     uniforms: {
-      time: { value: 0 }, sunDir: { value: SUN_DIR },
-      horizon: { value: HORIZON }, mid: { value: new THREE.Color('#8dbfe8') }, zenith: { value: new THREE.Color('#2a68b8') },
+      time: { value: 0 }, sunDir: CEU.astro, horizon: CEU.horizonte, mid: CEU.meio, zenith: CEU.zenite,
+      noite: CEU.noite, nuvem: CEU.nuvem, raio: CEU.raio, luz: CEU.luz, brilho: CEU.brilho, lua: { value: SUN_DIR },
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }`,
     fragmentShader: `
-      uniform float time; uniform vec3 sunDir, horizon, mid, zenith; varying vec3 vDir;
+      uniform float time, noite, nuvem, raio, luz; uniform vec3 sunDir, lua, horizon, mid, zenith, brilho; varying vec3 vDir;
       ${NOISE_GLSL}
       void main(){
         vec3 d = normalize(vDir);
@@ -48,12 +55,24 @@ export function makeSky(quality = 2) {
         vec3 col = mix(horizon, mid, smoothstep(0.0, 0.2, y));
         col = mix(col, zenith, smoothstep(0.2, 0.8, y));
         float s = max(dot(d, sunDir), 0.0);
-        col += vec3(1.0, 0.82, 0.5) * (pow(s, 900.0) * 3.0 + pow(s, 14.0) * 0.16);
+        float limpo = 1.0 - nuvem * 0.96;
+        col += brilho * (pow(s, 900.0) * 3.0 + pow(s, 14.0) * 0.16) * limpo * step(-0.06, sunDir.y);
+        if (noite > 0.02) { // estrelas e lua
+          vec3 g = floor(d * 170.0); vec3 fr = fract(d * 170.0) - 0.5;
+          float h = fract(sin(dot(g, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          col += vec3(0.85, 0.92, 1.0) * step(0.9965, h) * smoothstep(0.5, 0.1, length(fr)) * (0.55 + 0.45 * sin(time * 2.0 + h * 900.0)) * noite * limpo * smoothstep(0.02, 0.25, d.y);
+          float m = dot(d, lua), disco = smoothstep(0.99885, 0.99905, m), sombra = smoothstep(0.9983, 0.99905, dot(d, normalize(lua + vec3(0.022, 0.008, -0.02))));
+          col += (vec3(1.0, 0.98, 0.9) * disco * (1.0 - sombra * 0.9) * 1.5 + vec3(0.5, 0.62, 0.9) * pow(max(m, 0.0), 60.0) * 0.16) * noite * limpo;
+        }
         if (d.y > 0.0) {
           vec2 uv = d.xz / (d.y + 0.16) * 1.15 + vec2(time * 0.007, time * 0.003);
           float c = fbm(uv);
-          float cover = smoothstep(0.5, 0.7, c) * smoothstep(0.02, 0.18, d.y);
-          vec3 cc = mix(vec3(0.62, 0.72, 0.9), vec3(1.05), smoothstep(0.52, 0.82, fbm(uv * 1.6 + 3.1)));
+          float cover = smoothstep(0.5 - nuvem * 0.42, 0.7 - nuvem * 0.3, c) * smoothstep(0.02, 0.18, d.y);
+          float rel = smoothstep(0.52 - nuvem * 0.12, 0.82, fbm(uv * 1.6 + 3.1));
+          vec3 cc = mix(vec3(0.62, 0.72, 0.9), vec3(1.05), rel);
+          cc = mix(cc, brilho * 1.05, (1.0 - noite) * smoothstep(0.35, 0.0, sunDir.y) * 0.75 * rel); // pôr do sol pinta as nuvens
+          cc = mix(cc, mix(vec3(0.2, 0.225, 0.26), vec3(0.42, 0.46, 0.5), rel), nuvem) * mix(1.0, 0.16, noite);
+          cc += vec3(0.75, 0.8, 1.0) * raio * (0.35 + rel);
           col = mix(col, cc, cover * 0.93);
         }
         gl_FragColor = vec4(col, 1.0);
@@ -80,13 +99,13 @@ export function makeWater(terrain, quality = 2) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, fog: false, defines: { OCT: 3, DETAIL: quality > 0 ? 1 : 0 },
     uniforms: {
-      heightTex: { value: heightTex }, time: { value: 0 }, sunDir: { value: SUN_DIR },
-      shallow: { value: new THREE.Color('#57e0cf') }, deep: { value: new THREE.Color('#1673c0') },
+      heightTex: { value: heightTex }, time: { value: 0 }, sunDir: CEU.astro,
+      luz: CEU.luz, brilho: CEU.brilho, nuvem: CEU.nuvem, ceu: CEU.meio, shallow: { value: new THREE.Color('#57e0cf') }, deep: { value: new THREE.Color('#1673c0') },
       skyCol: { value: new THREE.Color('#bfe6ff') }, fogColor: { value: HORIZON }, fogNear: { value: 110 }, fogFar: { value: 420 },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform sampler2D heightTex; uniform float time, fogNear, fogFar; uniform vec3 sunDir, shallow, deep, skyCol, fogColor; varying vec3 vW;
+      uniform sampler2D heightTex; uniform float time, fogNear, fogFar, luz, nuvem; uniform vec3 sunDir, shallow, deep, skyCol, ceu, brilho, fogColor; varying vec3 vW;
       ${NOISE_GLSL}
       void main(){
         vec2 p = vW.xz;
@@ -106,14 +125,15 @@ export function makeWater(terrain, quality = 2) {
         float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0);
         vec3 col = mix(shallow, deep, smoothstep(0.2, 5.0, depth));
         col *= 0.95 + 0.07 * sin(a1) * sin(a2) * near;
-        col = mix(col, skyCol, fres * 0.65);
+        col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(0.8, 0.95, 1.0), nuvem * 0.6) * luz;
+        col = mix(col, mix(skyCol * luz, ceu, 0.55), fres * 0.65);
         vec3 R = reflect(-sunDir, n);
-        col += vec3(1.0, 0.92, 0.7) * pow(max(dot(R, V), 0.0), 140.0) * 1.4;
+        col += brilho * pow(max(dot(R, V), 0.0), 140.0) * 1.4 * (1.0 - nuvem);
         float wob = (vn(p * 0.35 + time * 0.4) - 0.5) * 0.45;
         float band = smoothstep(0.55, 0.05, depth + wob + 0.14 * sin(time * 1.6 + p.x * 0.19 + p.y * 0.15));
         float lines = smoothstep(0.86, 0.98, sin(depth * 6.5 - time * 2.0 + wob * 4.0)) * smoothstep(1.9, 0.5, depth);
         float foam = max(band, lines * 0.75);
-        col = mix(col, vec3(1.0), foam);
+        col = mix(col, vec3(luz), foam);
         float alpha = max(mix(0.68, 0.95, smoothstep(0.0, 3.0, depth)), foam);
         float f = smoothstep(fogNear, fogFar, length(cameraPosition - vW));
         col = mix(col, fogColor, f);
@@ -238,7 +258,7 @@ export class CheapShadows {
         c.plane.value.set(gy, real ? (T.heightAt(x + 0.6, z) - T.heightAt(x - 0.6, z)) / 1.2 : 0, real ? (T.heightAt(x, z + 0.6) - T.heightAt(x, z - 0.6)) / 1.2 : 0, 0);
         c.at.value.set(x, z);
         c.mesh.visible = true;
-        c.mat.opacity = 0.42 * Math.min(1, (28 - (a.isPlayer ? 0 : d)) / 6);
+        c.mat.opacity = 0.42 * (0.3 + 0.7 * CEU.sol.value) * Math.min(1, (28 - (a.isPlayer ? 0 : d)) / 6);
         if (a.pos.y - gy < 1.2) put(x, gy, z, 0.85, 0.85, 0);
       } else {
         const c = this.map.get(a);

@@ -6,6 +6,7 @@ import { Builder, CHUNK } from './structures.js';
 import * as P from './pois.js';
 import { arrumaBaus } from './baus.js';
 import { poeOrelhoes } from './orelhoes.js';
+import { parque, animado } from './parque.js';
 import { scatter, buildVegetation } from './vegetation.js';
 import { makeSky, makeWater, HORIZON, SUN_DIR, WIND } from './environment.js';
 import { NavGrid } from './nav.js';
@@ -35,7 +36,8 @@ function bakeShadows(g, terrain, colliders, plants, models) {
     g.ellipse(x, z, l, r, dir, 0, Math.PI * 2);
     if (c > 2) { const w = 0.16; g.moveTo(p.x + w, p.z + w); g.lineTo(p.x - w, p.z + w); g.lineTo(x - w, z + w); g.lineTo(x - w, z - w); g.lineTo(x + w, z - w); g.lineTo(p.x + w, p.z - w); g.closePath(); }
   }
-  g.fillStyle = 'rgba(18,26,48,.36)';
+  g.globalCompositeOperation = 'destination-out'; // fica no alfa: o clima liga e desliga a sombra
+  g.fillStyle = 'rgba(0,0,0,.4)';
   g.fill();
 }
 
@@ -72,6 +74,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
   P.fazenda(B);
   P.torre(B);
   P.sapazana(B);
+  parque(B);
   P.extras(B);
   poeOrelhoes(B);
   const tb = performance.now();
@@ -123,16 +126,17 @@ export async function buildWorld(models, quality, progress = () => {}) {
 
   return {
     group, terrain, colliders, nav, minimap, sky, water,
-    loots: B.loots, chests: B.chests, plants: B.plants, club: B.sapazanaClub,
+    loots: B.loots, chests: B.chests, plants: B.plants, club: B.sapazanaClub, postes: B.postes, casas: B.casas, nevoa: 1,
     update(t, dt, camera, view, fog) {
       const px = camera.position.x, pz = camera.position.z, high = smooth(25, 110, camera.position.y);
       const far = lerp(view, window.__gfx?.lite ? [520, 420, 320][window.__gfx.level] : 1100, high);
-      if (fog) { fog.near = far * lerp(0.3, 0.55, high); fog.far = far; }
+      const nv = this.nevoa; // chuva e noite encurtam a vista
+      if (fog) { fog.near = far * lerp(0.3, 0.55, high) * nv * nv; fog.far = far * nv; }
       sky.position.copy(camera.position);
       sky.material.uniforms.time.value = WIND.value = t;
       water.material.uniforms.time.value = t;
-      water.material.uniforms.fogNear.value = far * lerp(0.35, 0.6, high);
-      water.material.uniforms.fogFar.value = far * 1.15;
+      water.material.uniforms.fogNear.value = far * lerp(0.35, 0.6, high) * nv * nv;
+      water.material.uniforms.fogFar.value = far * 1.15 * nv;
       for (const m of chunks) {
         const d = Math.hypot(m.userData.cx - px, m.userData.cz - pz);
         m.visible = d < far + 55;
@@ -162,6 +166,8 @@ function makeAnimated(list, group) {
     const g = new THREE.Group();
     g.position.set(a.x, a.y, a.z);
     group.add(g);
+    const mexe = animado(a, g);
+    if (mexe) { items.push({ a, g, update: mexe }); continue; }
     if (a.type === 'fountain') {
       const n = 60, mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), basic('#c9f2ff', { transparent: true, opacity: 0.85 }), n);
       mesh.frustumCulled = false;
@@ -252,6 +258,8 @@ function makeMinimap(terrain, ground, B) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#18222c';
+  g.fillRect(0, 0, S, S);
   g.drawImage(ground, 0, 0, S, S);
   const wn = 320, water = document.createElement('canvas');
   water.width = water.height = wn;

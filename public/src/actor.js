@@ -167,6 +167,8 @@ export class Actor {
     speed *= M.vel;
     if (this.boostT > 0) speed *= 1.2;
     if (this.slowT > 0) { this.slowT -= dt; speed *= 0.6; } // peso da queda
+    const fd = this.onGround ? this.game.clima.fundura(p.x, p.z) : 0;
+    if (fd > 0.12) speed *= 1 - Math.min(0.3, fd * 0.55); // água na canela atrasa
     let dx = it.x, dz = it.z;
     if (this.invertT > 0) { dx = -dx; dz = -dz; }
     const l = Math.hypot(dx, dz);
@@ -220,8 +222,12 @@ export class Actor {
       this.stepDist += sp * dt;
       if (this.stepDist > this.anim.stride / 2) {
         this.stepDist = 0;
-        this.game.audio.step(p, this.isPlayer, this.crouching || it.aim);
-        if (sp > 6 && this.isPlayer) this.game.effects.dust(_a.set(p.x, p.y + 0.05, p.z), 2);
+        const molhou = this.game.clima.pisa(this, sp > 5);
+        if (molhou) this.game.audio.poca(p, this.isPlayer, molhou > 1);
+        else {
+          this.game.audio.step(p, this.isPlayer, this.crouching || it.aim);
+          if (sp > 6 && this.isPlayer) this.game.effects.dust(_a.set(p.x, p.y + 0.05, p.z), 2);
+        }
       }
     }
   }

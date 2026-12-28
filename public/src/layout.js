@@ -12,6 +12,7 @@ export const POIS = [
   { id: 'porto', name: 'Porto', x: 228, z: -24, r: 42, h: 2.0 },
   { id: 'fazenda', name: 'Fazenda', x: -6, z: -192, r: 58, h: 6 },
   { id: 'sapazana', name: 'Morro da Sapazana', x: 68, z: -62, r: 50, h: null },
+  { id: 'parque', name: 'Parque da Resenha', x: -5, z: 125, r: 44, h: 6.4 },
   { id: 'torre', name: 'Morro da Torre', x: -158, z: -172, r: 40, h: null },
 ];
 export const POI = Object.fromEntries(POIS.map((p) => [p.id, p]));
@@ -28,6 +29,8 @@ export const ROADS = [
   [[18, 228], [82, 204], [122, 160], [130, 92]],
   [[-15, 15], [8, -62], [-14, -128], [-6, -192]],
   [[-15, 15], [20, -22], [42, -42], [68, -62], [94, -82]],
+  [[-15, 15], [-20.5, 46], [-20, 64], [-12, 84]],
+  [[-6, 167], [-2, 196], [18, 228]],
 ];
 
 // ------------------------------------------------------------------ ruído determinístico

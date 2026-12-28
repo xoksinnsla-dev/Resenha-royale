@@ -7,6 +7,7 @@ import { vive } from './volta.js';
 const $ = (id) => document.getElementById(id);
 export const ARENAS = [
   { nome: 'Arena do Enaldinho', x: -118, z: 130, r: 34 },
+  { nome: 'Parque da Resenha', x: -5, z: 125, r: 34 },
   { nome: 'Vila da Resenha', x: -15, z: 15, r: 32 },
   { nome: 'Quartel do Break', x: -212, z: 8, r: 33 },
   { nome: 'Fazenda', x: -6, z: -192, r: 32 },

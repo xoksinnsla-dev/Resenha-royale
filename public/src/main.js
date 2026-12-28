@@ -15,6 +15,7 @@ import { abreConta } from './conta.js';
 import { emblema } from './telas.js';
 import { RANQUES, nivelDe } from './regras.js';
 import { Adm } from './adm.js';
+import { Clima } from './clima.js';
 
 const $ = (id) => document.getElementById(id);
 const PIXELS = [1, 1.25, 1.75];
@@ -120,7 +121,8 @@ async function boot(data = {}) {
   audio.load('choraxx', 'assets/sfx/choraxx.mp3');
   audio.musicOn = settings.music;
 
-  const game = new Game({ scene, camera, lights, world, models, decals, audio, input, hud: null });
+  const clima = new Clima({ scene, camera, lights, world, audio, quality });
+  const game = new Game({ scene, camera, lights, world, models, decals, audio, input, hud: null, clima });
   game.portraits = images.portraits;
   game.icons = images.icons;
   game.view = lite ? [140, 120, 100][level] : VIEW[quality];
