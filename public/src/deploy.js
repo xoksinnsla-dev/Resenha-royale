@@ -247,7 +247,7 @@ export class Deploy {
       }
     }
     if (p >= 1) this.ship.position.y = ALT;
-    this.ship.visible = this.t * SPEED < this.length + 260;
+    this.ship.visible = !this.game.x4 && this.t * SPEED < this.length + 260;
     this.done = p >= 1 && this.game.actors.every((a) => a.mode === 'ground' || a.mode === 'dead');
   }
 

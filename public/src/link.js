@@ -1,8 +1,9 @@
 // Conexões de uma partida. As duas têm a mesma cara: now(), owners, others, sendState, sendEvents e close.
-const SOLTOS = new Set(['s', 'j', 'n']); // só enfeite: podem se perder
+const SOLTOS = new Set(['s', 'j', 'n', 'b']); // só enfeite: podem se perder
 
 // ---------------------------------------------------------------- servidor do jogo (site publicado)
 export class ServidorLink {
+  juiz = true; // quem decide o fim do 4x4 é o servidor
   constructor(url, eu, vagas) {
     Object.assign(this, { url, eu, vagas, seq: 0, base: performance.now(), pings: [], fila: [], pend: [], others: 0, owners: null, aberto: true, tent: 0, caidoEm: 0 });
     this.pronto = new Promise((ok) => { this.ok = ok; });
@@ -58,6 +59,8 @@ export class ServidorLink {
       this.ok(true);
       this.onOwners?.(m.o);
     }
+    if (m.pl) this.onPlacar?.(m.pl);
+    if (m.f) this.onFim?.(m.f);
     if (m.r) { this.resultado = m.r; this.onResultado?.(m.r); }
     if (m.e) { if (this.onEvents) this.onEvents(m.e); else this.pend.push(...m.e); }
   }
@@ -146,7 +149,12 @@ export class SalaLink {
     this.canal.presence({ i: this.eu, b: this.b || '', e: this.anel.map((x) => [x[0], x[1]]) });
   }
   sendState(b) { if (this.aberto) this.envia(b); }
-  sendEvents(list) { if (!this.aberto) return; for (const ev of list) this.anel.push([++this.n, ev, this.now()]); this.envia(); }
+  sendEvents(list) {
+    if (!this.aberto) return;
+    if (list.some((e) => e[0] === 'b')) this.anel = this.anel.filter((x) => x[1][0] !== 'b'); // do chefão só o último estado interessa
+    for (const ev of list) this.anel.push([++this.n, ev, this.now()]);
+    this.envia();
+  }
   close() {
     if (!this.aberto) return;
     this.aberto = false;

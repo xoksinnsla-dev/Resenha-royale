@@ -47,9 +47,10 @@ export class Loot {
 
     const world = game.world;
     const cg = chestGeometry();
-    this.chests = world.chests.map((c, i) => ({ ...c, i, opened: false, t: 0 }));
-    this.chestBase = new THREE.InstancedMesh(cg.base, propMaterial(), this.chests.length);
-    this.chestLid = new THREE.InstancedMesh(cg.lid, propMaterial(), this.chests.length);
+    this.chests = game.x4 ? [] : world.chests.map((c, i) => ({ ...c, i, opened: false, t: 0 })); // no 4x4 todo mundo já nasce armado
+    this.chestBase = new THREE.InstancedMesh(cg.base, propMaterial(), world.chests.length);
+    this.chestLid = new THREE.InstancedMesh(cg.lid, propMaterial(), world.chests.length);
+    this.chestBase.count = this.chestLid.count = this.chests.length;
     for (const m of [this.chestBase, this.chestLid]) {
       m.frustumCulled = false;
       m.receiveShadow = true;
@@ -58,7 +59,7 @@ export class Loot {
     this.chests.forEach((c, i) => this.setChest(c, i));
 
     const R = sorteio(game.seed ^ 0x10a7);
-    world.loots.forEach((l, i) => {
+    if (!game.x4) world.loots.forEach((l, i) => {
       if (R() < 0.12) return;
       const r = R(), id = 'g' + i;
       if (r < 0.56) this.spawnWeapon(l.x, l.y, l.z, weighted(GROUND_W, R), weighted(GROUND_R, R), id);

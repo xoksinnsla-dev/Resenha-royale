@@ -1,8 +1,8 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 10;
+export const VERSAO = 11;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
-export const VAGAS_X4 = 8, X4 = { seg: 180, extra: 45, volta: 4 };
+export const VAGAS_X4 = 8, X4 = { ini: 7, seg: 180, extra: 45, volta: 4, escudo: 2.2 };
 // tamanho do time: 1 solo, 2 duo, 3 trio, 4 squad
 export const TIMES = ['', 'Solo', 'Duo', 'Trio', 'Squad'];
 export const NOME_TIME = ['', 'jogador', 'dupla', 'trio', 'squad'];
@@ -150,6 +150,7 @@ export const EVENTOS = {
   apagao: { nome: 'Apagão', txt: 'Só dá para ver de perto', cor: '#8d7bff' },
   itens: { nome: 'Chuva de itens', txt: 'Armas e curas caindo do céu', cor: '#3fe08f' },
   meteoro: { nome: 'Chuva de meteoros', txt: 'Saia de cima dos círculos vermelhos', cor: '#ff5d4a' },
+  chefe: { nome: 'Chamar o Capivarão', txt: 'O chefão caiu no mapa: quem derrotar ganha arma lendária', cor: '#ffb224', fixo: 0 },
   danca: { nome: 'Todo mundo dança', txt: 'Ninguém atira, só samba', cor: '#ff9df0', fixo: 8 },
   cura: { nome: 'Cura geral', txt: 'Vida e escudo cheios para todos', cor: '#7dffb2', fixo: 0 },
 };

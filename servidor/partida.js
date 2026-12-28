@@ -1,16 +1,19 @@
 // Uma partida ao vivo: repassa posições e eventos entre os aparelhos, conta quem está vivo e entrega o resultado.
 // Cada pessoa manda no próprio personagem; os bots ficam com um aparelho por vez. Se ele sumir, outro assume.
 import { DurableObject } from 'cloudflare:workers';
+import { X4 } from '../public/src/regras.js';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
-const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1 };
-const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x']); // guardados para quem reconectar
+const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
+const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x', 'g', 'v', 'Y', 'Z']); // guardados para quem reconectar
+const ILHA = new Set(['m', 'Y', 'A', 'b', 'Z']); // só de quem cuida dos bots: meteoros e chefão
 const GRACA = 8000, MUDO = 2600, MUDO_LONGO = 15000, CHEGAR = 14000;
 
 export class Partida extends DurableObject {
   async abre(d) {
     const n = d.elenco.length;
     this.m = { ...d, t0: Date.now() + 1500, donos: d.elenco.map((e, i) => (e.h ? i : -1)), vivo: Array(n).fill(true), abates: Array(n).fill(0), seq: 0, log: [], lugar: new Map(), pago: new Set() };
+    if (d.modo === 'x4') Object.assign(this.m, { placar: [0, 0], caiu: Array(n).fill(0), fim: null });
     this.con = new Map();   // índice -> { ws, visto, caiu }
     this.caixa = [];
     this.passa(-1, d.elenco.findIndex((e) => e.h));
@@ -36,7 +39,7 @@ export class Partida extends DurableObject {
     const fim = () => { if (c.ws === ws) { c.ws = null; c.caiu = Date.now(); } };
     ws.addEventListener('close', fim); ws.addEventListener('error', fim);
     const visto = Number(url.searchParams.get('v')) || 0;
-    this.manda(c, { t: this.relogio(), o: m.donos, n: this.outros(eu), q: m.seq });
+    this.manda(c, { t: this.relogio(), o: m.donos, n: this.outros(eu), q: m.seq, ...(m.placar ? { pl: m.placar } : {}), ...(m.fim ? { f: m.fim } : {}) });
     const perdeu = m.log.filter((x) => x.q > visto && x.de !== eu).map((x) => x.e);
     for (let i = 0; i < perdeu.length; i += 80) this.manda(c, { e: perdeu.slice(i, i + 80) });
     if (velho) this.conta();
@@ -84,7 +87,9 @@ export class Partida extends DurableObject {
       if (!Array.isArray(ev) || !(ev[0] in DONO)) continue;
       const k = ev[0], d = DONO[k];
       if (d != null && (!idx(ev[d]) || m.donos[ev[d]] !== eu)) continue;
-      if (k === 'm' && eu !== Math.min(...m.donos.filter((x) => x >= 0))) continue; // meteoro: só de quem cuida da ilha
+      const ilha = Math.min(...m.donos.filter((x) => x >= 0));
+      if (ILHA.has(k) && eu !== ilha) continue;
+      if (k === 'B') { if (ilha !== eu) so.set(ilha, [...(so.get(ilha) || []), ev]); continue; } // tiro no chefão: só para quem pensa por ele
       if (k === 'd' || k === 'r') { // só interessa ao dono de quem recebe
         const para = idx(ev[1]) ? m.donos[ev[1]] : -1;
         if (para >= 0 && para !== eu) so.set(para, [...(so.get(para) || []), ev]);
@@ -95,10 +100,12 @@ export class Partida extends DurableObject {
         continue;
       }
       if (k === 'k' && !this.morreu(ev)) continue;
+      if (k === 'v' && !this.voltou(ev)) continue;
       sai.push(ev);
       if (FICA.has(k) || (k === 'p' && ev[2]?.x != null)) m.log.push({ q: m.seq + 1, de: eu, e: ev });
     }
     if (sai.length) { m.seq++; this.todos({ q: m.seq, e: sai }, eu); }
+    if (m.placar && sai.some((e) => e[0] === 'k')) { this.todos({ pl: m.placar }); this.tempo(); }
     for (const [i, e] of so) { const c = this.con.get(i); if (c) this.manda(c, { e }); }
     if (this.pend?.length) this.paga();
   }
@@ -110,10 +117,35 @@ export class Partida extends DurableObject {
     if (!m.vivo[v]) return false;
     m.vivo[v] = false;
     if (Number.isInteger(k) && m.elenco[k] && m.elenco[k].t !== m.elenco[v].t) m.abates[k]++;
+    if (m.placar) { m.caiu[v] = Date.now(); if (!m.fim) m.placar[1 - m.elenco[v].t]++; return !m.fim; } // 4x4: ponto para o outro time
     const left = this.times(), t = m.elenco[v].t;
     if (!left.has(t) && !m.lugar.has(t)) { m.lugar.set(t, left.size + 1); this.deve(t, left.size + 1, false); }
     if (left.size === 1) { const w = [...left][0]; if (!m.lugar.has(w)) { m.lugar.set(w, 1); this.deve(w, 1, true); } }
     return true;
+  }
+  // alguém voltou: no 4x4 é o próprio, depois da espera; no resto, é o time que traz pelo orelhão
+  voltou(ev) {
+    const m = this.m, [, a, b] = ev;
+    if (!Number.isInteger(b) || !m.elenco[b] || m.vivo[b] || m.fim) return false;
+    if (m.placar) { if (a !== b || Date.now() - m.caiu[b] < X4.volta * 1000 - 900) return false; }
+    else if (a === b || !m.vivo[a] || m.elenco[a].t !== m.elenco[b].t || m.lugar.size && m.lugar.has(m.elenco[b].t)) return false;
+    m.vivo[b] = true;
+    return true;
+  }
+  // relógio do 4x4: 3 minutos e, no empate, morte súbita
+  tempo() {
+    const m = this.m;
+    if (!m?.placar || m.fim) return;
+    const c = this.relogio() - X4.ini - X4.seg, [a, b] = m.placar;
+    if (c < 0 || (a === b && c < X4.extra)) return;
+    m.fim = [a, b];
+    this.todos({ f: m.fim });
+    m.elenco.forEach((e, i) => {
+      if (!e.h || m.pago.has(i)) return;
+      m.pago.add(i);
+      (this.pend ||= []).push({ i, uid: e.uid, win: m.placar[e.t] > m.placar[1 - e.t], empate: a === b, place: m.placar[e.t] > m.placar[1 - e.t] ? 1 : 2, teams: 2, kills: m.abates[i], modo: m.modo, vale: true });
+    });
+    this.paga();
   }
   deve(t, place, win) {
     const m = this.m, total = new Set(m.elenco.map((e) => e.t)).size;
@@ -136,6 +168,7 @@ export class Partida extends DurableObject {
     // largou antes do fim: vale a colocação de agora (se morreu e alguém do time é gente, espera o time terminar)
     const par = m.elenco.some((e, k) => k !== i && e.h && e.t === m.elenco[i].t && m.donos[k] === k);
     if (!veio) m.pago.add(i);
+    else if (m.placar && !m.fim) { m.pago.add(i); (this.pend ||= []).push({ i, uid: m.elenco[i].uid, win: false, place: 2, teams: 2, kills: m.abates[i], modo: m.modo, vale: true }); this.paga(); } // largou o 4x4 no meio: sem prêmio
     else if (!m.pago.has(i) && (m.vivo[i] || !par)) { m.pago.add(i); (this.pend ||= []).push({ i, uid: m.elenco[i].uid, win: false, place: this.times().size, teams: new Set(m.elenco.map((e) => e.t)).size, kills: m.abates[i], modo: m.modo, vale: true }); this.paga(); }
     this.hub().livre(m.elenco[i].uid, m.id).catch(() => {});
     this.herda(i);
@@ -150,6 +183,7 @@ export class Partida extends DurableObject {
   }
   vigia() {
     const m = this.m, agora = Date.now();
+    this.tempo();
     m.elenco.forEach((e, i) => {
       if (!e.h || m.donos[i] !== i) return;
       const c = this.con.get(i);

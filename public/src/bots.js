@@ -63,10 +63,14 @@ export class BotBrain {
   perceive() {
     const a = this.a, game = this.game;
     let best = null, bd = 1e9;
-    for (const o of game.actors) {
+    const armado = this.power() > 0;
+    for (const o of game.alvos) {
+      if (o.raio && (!armado || a.hp < 45 || a.pos.distanceTo(o.pos) > 40)) continue; // só encara o chefão quem está inteiro
       if (o === a || o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly')) continue;
       let d = a.pos.distanceTo(o.pos) * (o.down ? 2 : 1); // quem ainda está de pé é mais perigoso
       if (o === this.target) d *= 0.6;
+      if (o.raio) d = d * 1.5 + 6; // gente é prioridade
+      if (o.protT > 0) continue;
       if (!o.human && d > 45 && this.target !== o && game.alive > 8) continue; // poupa o começo da partida
       if (d < bd && this.canSee(o)) { best = o; bd = d; }
     }
@@ -186,6 +190,17 @@ export class BotBrain {
       if (t && this.visible && td < 9) a.healing = null;
       else { this.state = 'heal'; return; }
     }
+    // 4x4: sem saque e sem tempestade, é só caçar
+    if (game.x4 && !(t && this.visible)) {
+      if ((a.hp < 60 || a.shield < 30) && a.bestHeal() && game.time - a.lastHurt > 2 && a.startHeal()) { this.state = 'heal'; return; }
+      if (a.reloadT == null && a.weapon && a.weapon.mag < WEAPONS[a.weapon.type].mag * 0.5) a.startReload();
+      if (game.time > (this.caca || 0) || !this.goal) {
+        const e = game.actors.filter((o) => o.team !== a.team && o.alive && !(o.protT > 0)).sort((m, n) => m.pos.distanceToSquared(a.pos) - n.pos.distanceToSquared(a.pos))[0], q = e ? e.pos : { x: zone.cx, z: zone.cz };
+        this.caca = game.time + rnd(1.6, 3.4);
+        this.setGoal(q.x + rnd(-7, 7), q.z + rnd(-7, 7), 'hunt');
+      }
+      return;
+    }
     // em time: levantar quem caiu vem antes de quase tudo (só um vai: o mais perto)
     const caido = game.duo ? game.mates(a).filter((o) => o.alive && o.down && !game.mates(o).some((m) => m !== a && m.alive && !m.down && !m.human && m.pos.distanceToSquared(o.pos) < a.pos.distanceToSquared(o.pos))) : [];
     const mate = caido[0] || (game.duo ? game.mates(a).find((o) => o.alive && o.human) || game.mates(a).find((o) => o.alive) : null), md = mate ? Math.hypot(mate.pos.x - a.pos.x, mate.pos.z - a.pos.z) : 0;
@@ -194,6 +209,9 @@ export class BotBrain {
       else this.setGoal(mate.pos.x, mate.pos.z, 'revive');
       return;
     }
+    // ficha de quem morreu: pega e corre para o orelhão
+    const vt = !(t && this.visible && td < 45) && game.time - a.lastHurt > 1.5 ? game.volta.plano(a) : null;
+    if (vt) { if (vt.parado) { this.state = 'liga'; this.goal = null; } else this.setGoal(vt.x, vt.z, 'ordem'); return; }
     // pedido de alguém do time pelas falas rápidas
     const od = this.ordem;
     if (od && !(t && this.visible && td < 40)) {
@@ -302,11 +320,11 @@ export class BotBrain {
     if (this.errT <= 0) {
       this.errT = rnd(0.2, 0.45);
       const moving = Math.hypot(t.vel.x, t.vel.z) > 2 ? 1.5 : 1;
-      const e = (game.diff.error / this.skill) * moving * (1 + Math.max(0, 1.6 - this.track) * 1.4) * (t.onGround ? 1 : 1.6);
+      const e = (game.diff.error / this.skill) * moving * (1 + Math.max(0, 1.6 - this.track) * 1.4) * (t.onGround ? 1 : 1.6) * (game.x4 ? 0.6 : 1); // no 4x4 a briga é mais rápida
       this.err.set(rnd(-1, 1), rnd(-0.7, 0.7), rnd(-1, 1)).multiplyScalar(e * Math.max(4, d));
     }
     const head = game.diff.error < 0.04 && Math.sin(this.skill * 40 + game.time * 0.7) > 0.6;
-    _a.set(t.pos.x, t.pos.y + (t.crouching ? 0.7 : head ? 1.45 : 1.0), t.pos.z).add(this.err);
+    _a.set(t.pos.x, t.pos.y + (t.meio || (t.crouching ? 0.7 : head ? 1.45 : 1.0)), t.pos.z).add(this.err);
     a.aimPoint.lerp(_a, Math.min(1, dt * 12));
     const dx = t.pos.x - a.pos.x, dz = t.pos.z - a.pos.z;
     const want = Math.atan2(dx, dz);
@@ -324,6 +342,7 @@ export class BotBrain {
       if (d > 1.6) { it.x = dx / d; it.z = dz / d; a.yaw += angleDiff(Math.atan2(dx, dz), a.yaw) * Math.min(1, dt * 4); }
       return;
     }
+    if (game.volta.ligando.has(a) && game.time - a.lastHurt > 0.6) return; // no telefone
     if (a.reviving) {
       if (game.time - a.lastHurt < 0.6 && a.hp < 60) a.reviving = null;
       return;
@@ -341,7 +360,7 @@ export class BotBrain {
       const { d, off } = this.aim(dt);
       this.react -= dt;
       const w = a.weapon, type = w && w.type;
-      const pref = type ? RANGE_PREF[type] : 1.2;
+      const pref = (type ? RANGE_PREF[type] : 1.2) * (game.x4 ? 0.55 : 1);
       const dx = t.pos.x - a.pos.x, dz = t.pos.z - a.pos.z, l = Math.hypot(dx, dz) || 1;
       this.strafeT -= dt;
       if (this.strafeT <= 0) {

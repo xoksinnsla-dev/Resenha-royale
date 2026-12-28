@@ -84,6 +84,7 @@ export function makeImages(R, models, decals) {
 const MODOS = {
   casual: 'Vença e ganhe R.P. para comprar personagens',
   ranqueada: 'Suba de Bronze até Resenhudo',
+  x4: '3 minutos na arena, morreu volta: +50 R.P.',
   treino: 'Só bots, todos os personagens liberados, sem prêmio',
 };
 
@@ -163,17 +164,17 @@ export class Lobby {
   get pets() { return (this.settings.petAdm !== false ? 1 : 0) | (this.settings.petOrelha !== false ? 2 : 0); }
 
   async play(skin = null) {
-    const s = this.settings, c = this.conta;
+    const s = this.settings, c = this.conta, tam = s.modo === 'x4' ? 4 : s.tam;
     if (this.waiting) return;
     if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, pets: this.pets, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
-    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam: s.tam, pets: this.pets, bots: Math.min(23, s.bots) }));
-    if (s.tam > 1 && c.grupo && !c.grupo.sou) return this.recado('Quem montou o time é que começa a partida');
-    if (s.tam > 1 && c.grupo && c.grupo.membros.length > s.tam) return this.recado(`Seu time tem ${c.grupo.membros.length} pessoas: escolha ${TIMES[c.grupo.membros.length]}`);
+    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam, pets: this.pets, bots: Math.min(23, s.bots) }));
+    if (tam > 1 && c.grupo && !c.grupo.sou) return this.recado('Quem montou o time é que começa a partida');
+    if (tam > 1 && c.grupo && c.grupo.membros.length > tam) return this.recado(`Seu time tem ${c.grupo.membros.length} pessoas: escolha ${TIMES[c.grupo.membros.length]}`);
     this.waiting = true;
     this.telas.abre(null);
     this.fila({ n: 1, s: null });
     $('fila').classList.remove('hidden');
-    const cfg = await c.procura({ modo: s.modo, tam: s.tam, pets: this.pets });
+    const cfg = await c.procura({ modo: s.modo, tam, pets: this.pets });
     this.waiting = false;
     $('fila').classList.add('hidden');
     if (!cfg) return;
@@ -230,16 +231,18 @@ export class Lobby {
     $('nAmigos').textContent = ped;
     $('nAmigos').classList.toggle('hidden', !ped);
     $('treino').classList.toggle('hidden', s.modo !== 'treino');
+    $('times').classList.toggle('hidden', s.modo === 'x4'); // 4x4 é sempre time de quatro
+    const tam = s.modo === 'x4' ? 4 : s.tam;
     $('modoTxt').textContent = MODOS[s.modo];
     const d = $('dupla'), time = c.grupo?.membros.filter((m) => !m.eu) || [];
     // entrou mais gente: o modo acompanha o tamanho do time
     if (c.grupo && time.length !== this.eramos) { if (time.length + 1 > s.tam) { s.tam = timeOk(time.length + 1); this.onChange(); this.pintaTimes(); } }
     this.eramos = time.length;
-    d.classList.toggle('hidden', s.tam < 2 || s.modo === 'treino' || !c.online);
+    d.classList.toggle('hidden', tam < 2 || s.modo === 'treino' || !c.online);
     d.classList.toggle('ok', !!time.length);
     d.querySelector('div').replaceChildren(...(time.length ? time : [null]).map((m) => { const i = document.createElement('img'); i.alt = ''; if (m) i.src = this.portraits[m.s] || ''; else i.style.visibility = 'hidden'; return i; }));
-    const falta = s.tam - 1 - time.length;
-    d.querySelector('span').textContent = time.length ? `${time.map((m) => m.n).join(', ')}${falta > 0 ? ` · ${falta === 1 ? 'cabe mais 1' : 'cabem mais ' + falta}` : ' · time completo'}` : `Chamar amigos pro ${TIMES[s.tam].toLowerCase()} (vaga vazia vai para a fila ou bot)`;
+    const falta = tam - 1 - time.length;
+    d.querySelector('span').textContent = time.length ? `${time.map((m) => m.n).join(', ')}${falta > 0 ? ` · ${falta === 1 ? 'cabe mais 1' : 'cabem mais ' + falta}` : ' · time completo'}` : `Chamar amigos pro ${s.modo === 'x4' ? '4x4' : TIMES[s.tam].toLowerCase()} (vaga vazia vai para a fila ou bot)`;
     $('rede').className = c.online ? 'on' : '';
     $('rede').textContent = c.tipo === 'servidor' ? 'Online: contra jogadores de verdade' : c.tipo === 'sala' ? 'Sala ao vivo do Claude ligada' : 'Offline: partidas contra bots';
     this.setMates(time.map((m) => m.s));

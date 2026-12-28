@@ -143,7 +143,7 @@ export class PlayerCtl {
       a.equip(order[(k + (nx ? 1 : -1) + order.length) % order.length]);
     }
     if (input.take('use')) {
-      const v = !game.fallen(a) && !game.loot.nearest(a.pos) && game.vehicles.near(a);
+      const v = !game.fallen(a) && !game.volta.pode(a) && !game.loot.nearest(a.pos) && game.vehicles.near(a);
       if (v) { game.vehicles.enter(a, v); return; }
       game.interact(a);
     }
@@ -182,17 +182,17 @@ export class PlayerCtl {
   assist(dt, origin, fwd) {
     const a = this.a;
     let best = null, bs = a.mode === 'fly' ? 0.32 : 0.13; // voando, a mira puxa de mais longe
-    for (const o of this.game.actors) {
+    for (const o of this.game.alvos) {
       if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly') || o.invisT > 0) continue;
-      _t.set(o.pos.x, o.pos.y + (o.crouching ? 0.75 : 1.1), o.pos.z).sub(origin);
+      _t.set(o.pos.x, o.pos.y + (o.meio || (o.crouching ? 0.75 : 1.1)), o.pos.z).sub(origin);
       const d = _t.length();
       if (d > 70 || d < 1) continue;
       _t.divideScalar(d);
       const ang = Math.acos(clamp(_t.dot(fwd), -1, 1)) - 0.25 / d;
-      if (ang < bs && rayWorld(this.game.world, origin, _t, d).t >= d - 0.4) { bs = ang; best = o; }
+      if (ang < bs && rayWorld(this.game.world, origin, _t, d).t >= d - (o.raio ? 2 : 0.4)) { bs = ang; best = o; }
     }
     if (best && (a.intent.fire || a.intent.aim || a.mode === 'fly')) {
-      _t.set(best.pos.x, best.pos.y + 1.05, best.pos.z).sub(a.eye(_o));
+      _t.set(best.pos.x, best.pos.y + (best.meio || 1.05), best.pos.z).sub(a.eye(_o));
       const yaw = Math.atan2(_t.x, _t.z), pitch = Math.atan2(_t.y, Math.hypot(_t.x, _t.z));
       const k = Math.min(1, dt * 4.5);
       this.yaw += angleDiff(yaw, this.yaw) * k;
@@ -327,17 +327,17 @@ export class PlayerCtl {
     if (a.alive && (a.mode === 'ground' || a.mode === 'fly') && !game.over) {
       _o.copy(camera.position).addScaledVector(_f, this.dist + 0.4);
       const snap = game.input.touch ? this.assist(dt, _o, _f) : null;
-      if (snap) a.aimPoint.set(snap.pos.x, snap.pos.y + 1.05, snap.pos.z);
+      if (snap) a.aimPoint.set(snap.pos.x, snap.pos.y + (snap.meio || 1.05), snap.pos.z);
       else {
         let t = rayWorld(game.world, _o, _f, 400).t;
-        for (const o of game.actors) {
+        for (const o of game.alvos) {
           if (o.team === a.team || !o.alive || o.mode !== 'ground') continue;
           const r = rayActor(_o, _f, o, t);
           if (r) t = r.t;
         }
         a.aimPoint.copy(_o).addScaledVector(_f, Math.max(1.5, t));
         this.onEnemy = false;
-        for (const o of game.actors) if (o.team !== a.team && o.alive && o.mode === 'ground' && rayActor(_o, _f, o, t + 0.5)) this.onEnemy = true;
+        for (const o of game.alvos) if (o.team !== a.team && o.alive && o.mode === 'ground' && rayActor(_o, _f, o, t + 0.5)) this.onEnemy = true;
       }
       if (snap) this.onEnemy = true;
     }

@@ -30,6 +30,7 @@ export class Eventos {
     if (m.s) this.ate.set(m.k, performance.now() + m.s * 1000);
     if (!m.volta) { this.aviso(e.txt, e.cor, e.nome.toUpperCase(), 5); this.audio.horn(); }
     if (m.k === 'cura') this.cura();
+    if (m.k === 'chefe') this.chefe();
     this.pinta();
   }
 
@@ -104,6 +105,14 @@ export class Eventos {
     const g = this.game;
     if (!g?.running) return;
     for (const a of g.actors) if (a.alive && !a.remote && a.mode !== 'plane') { if (a.down) a.getUp(); a.hp = a.shield = 100; if (g.camDist(a.pos) < 60) g.effects.sparkle(a.pos, '#7dffb2'); }
+  }
+
+  // o ADM chamou o chefão: cai perto de alguém
+  chefe() {
+    const g = this.game;
+    if (!g?.running || g.over || !this.dono) return;
+    const l = g.actors.filter((a) => a.alive && a.mode !== 'plane'), gente = l.filter((a) => a.human), a = (gente.length ? gente : l)[(Math.random() * (gente.length || l.length)) | 0];
+    if (a) g.chefe.chama({ x: a.pos.x, z: a.pos.z });
   }
 
   // ---------- partida ----------

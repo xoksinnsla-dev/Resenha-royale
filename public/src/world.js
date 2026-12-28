@@ -5,6 +5,7 @@ import { Colliders } from './collision.js';
 import { Builder, CHUNK } from './structures.js';
 import * as P from './pois.js';
 import { arrumaBaus } from './baus.js';
+import { poeOrelhoes } from './orelhoes.js';
 import { scatter, buildVegetation } from './vegetation.js';
 import { makeSky, makeWater, HORIZON, SUN_DIR, WIND } from './environment.js';
 import { NavGrid } from './nav.js';
@@ -72,6 +73,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
   P.torre(B);
   P.sapazana(B);
   P.extras(B);
+  poeOrelhoes(B);
   const tb = performance.now();
   arrumaBaus(B);
   window.__baus = { ms: performance.now() - tb, l: B.chests };

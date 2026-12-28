@@ -19,8 +19,8 @@ import { Adm } from './adm.js';
 const $ = (id) => document.getElementById(id);
 const PIXELS = [1, 1.25, 1.75];
 const VIEW = [170, 220, 290];
-const HELP_PC = 'WASD anda · Shift corre · Espaço pula · C agacha · Mouse mira e atira (botão direito aproxima) · R recarrega · E pega e abre baú · Q cura · T troca a cura · 1 a 4 trocam de arma · 5 soco · G habilidade · V parede · E entra e sai de carro, moto e lançador (Espaço freia) · E também levanta o parceiro caído · M mapa · B dança · Esc pausa. Se o mouse não travar, leve o cursor até a borda para girar.';
-const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. Em time, chegue perto de quem caiu e toque em LEVANTAR. Toque no minimapa para abrir o mapa e nas armas para trocar.';
+const HELP_PC = 'WASD anda · Shift corre · Espaço pula · C agacha · Mouse mira e atira (botão direito aproxima) · R recarrega · E pega e abre baú · Q cura · T troca a cura · 1 a 4 trocam de arma · 5 soco · G habilidade · V parede · E entra e sai de carro, moto e lançador (Espaço freia) · E também levanta o parceiro caído e liga no orelhão com a ficha de quem morreu · M mapa · B dança · Esc pausa. Se o mouse não travar, leve o cursor até a borda para girar.';
+const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. Em time, chegue perto de quem caiu e toque em LEVANTAR. Morreu? Pegue a ficha dele no chão e toque em LIGAR num orelhão. Toque no minimapa para abrir o mapa e nas armas para trocar.';
 
 const get = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); return localStorage.getItem(k) === String(v); } catch { return false; } };
@@ -255,6 +255,7 @@ async function boot(data = {}) {
     g.classList.toggle('nada', !p.rp);
     g.querySelector('b').textContent = p.rp ? `+${p.rp} R.P.` : '';
     g.querySelector('span').textContent = p.rp ? 'para gastar em Personagens' : p.nao ? 'A conexão caiu: esta partida não contou' : 'R.P. só para quem vence. Bora de novo?';
+    if (r.empate && p.rp) g.querySelector('span').textContent = 'metade do prêmio pelo empate';
     const rk = $('ptRank'), ranked = r.modo === 'ranqueada' && !p.nao;
     rk.classList.toggle('hidden', !ranked);
     if (ranked) {

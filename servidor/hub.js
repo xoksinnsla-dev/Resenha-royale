@@ -529,8 +529,8 @@ export class Hub extends Extras(DurableObject) {
       const j = this.jogador(r.uid);
       if (!j) return { uid: r.uid, rp: 0, dpr: 0, antes: 0, pr: 0 };
       const rp = (r.vale ? premioRP(r) : 0) * (this.dobro > Date.now() ? 2 : 1), dpr = r.modo === 'ranqueada' && (r.vale || !r.win) ? pontosRanque({ ...r, pr: j.pr }) : 0;
-      this.sql.exec('UPDATE jogadores SET rp = rp + ?, total = total + ?, pr = MAX(0, pr + ?), partidas = partidas + 1, vitorias = vitorias + ?, abates = abates + ?, melhor = CASE WHEN melhor = 0 OR melhor > ? THEN ? ELSE melhor END, visto = ? WHERE id = ?',
-        rp, rp, dpr, r.win ? 1 : 0, Math.min(23, r.kills), r.place, r.place, Date.now(), r.uid);
+      this.sql.exec('UPDATE jogadores SET rp = rp + ?, total = total + ?, pr = MAX(0, pr + ?), partidas = partidas + 1, vitorias = vitorias + ?, abates = abates + ?, melhor = CASE WHEN ? = 1 THEN melhor WHEN melhor = 0 OR melhor > ? THEN ? ELSE melhor END, visto = ? WHERE id = ?',
+        rp, rp, dpr, r.win ? 1 : 0, Math.min(40, r.kills), r.modo === 'x4' ? 1 : 0, r.place, r.place, Date.now(), r.uid);
       const n = this.jogador(r.uid);
       this.claPontos(r.uid, r.vale ? rp + Math.min(23, r.kills) * 5 : 0);
       this.manda(r.uid, { t: 'perfil', d: this.ficha(n) });

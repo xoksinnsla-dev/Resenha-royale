@@ -262,6 +262,7 @@ export class Actor {
   fire() {
     const w = this.weapon;
     if (this.healing) this.healing = null;
+    if (this.protT > 0) this.protT = 0;
     if (!w) {
       if (this.cd > 0) return;
       this.cd = 1 / FISTS.rate;
@@ -288,6 +289,7 @@ export class Actor {
   }
 
   damage(amount, from, info = {}) {
+    if (this.protT > 0 && !info.zone && !this.remote) return 0; // acabou de voltar no 4x4
     if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force) || this.game.ev.imortal(this)) return 0;
     if (from && from !== this && from.team === this.team && !info.zone) return 0; // sem fogo amigo
     const net = this.game.net;
@@ -367,7 +369,7 @@ export class Actor {
     if (this.acaraje) { this.acaraje.parent?.remove(this.acaraje); this.acaraje = null; }
     if (this.flag) { this.flag.parent?.remove(this.flag); this.flag = null; }
     this.vel.set(0, 0, 0);
-    info.drops ||= this.game.loot.inventory(this);
+    info.drops ||= this.game.x4 ? [] : this.game.loot.inventory(this);
     if (!this.remote && !info.far) this.game.manda('k', this.id, killer ? killer.id : -1, info.weapon || 0, info.head ? 1 : 0, info.drops);
     this.game.onDeath(this, killer, info);
   }
@@ -503,6 +505,7 @@ function kneelHelp(b, t) {
 // ------------------------------------------------------------------ tiros
 // interseção do raio com a cabeça (esfera) e o corpo (cilindro) de um personagem
 export function rayActor(o, d, a, max) {
+  if (a.raio) return a.raio(o, d, max); // chefão
   const cr = a.down ? 0.62 : a.crouching ? 0.72 : 1;
   const x = a.pos.x, z = a.pos.z, y = a.pos.y;
   if (a.mode === 'dead' || a.mode === 'heli') return null;
@@ -576,7 +579,7 @@ function shoot(game, actor, w, def) {
   _u.crossVectors(base, UP).normalize();
   _v.crossVectors(_u, base).normalize();
   const hits = new Map();
-  const others = game.actors;
+  const others = game.alvos;
   const mult = RARITY[w.rarity].mult * (actor.human ? 1 : game.botDamage) * (game.pets?.damageBoost(actor) || 1);
   for (let p = 0; p < def.pellets; p++) {
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
@@ -593,7 +596,7 @@ function shoot(game, actor, w, def) {
     if (best) {
       const fall = best.t <= def.falloff ? 1 : THREE.MathUtils.lerp(1, 0.55, Math.min(1, (best.t - def.falloff) / Math.max(1, def.range - def.falloff)));
       let dmg = def.dmg * mult * fall * (best.head ? def.head : 1);
-      if (!actor.human && !best.actor.human) dmg *= 0.65;
+      if (!actor.human && !best.actor.human) dmg *= game.x4 ? 1.15 : 0.65;
       let h = hits.get(best.actor);
       if (!h) hits.set(best.actor, (h = { dmg: 0, head: false, point: _end.clone() }));
       h.dmg += dmg;
@@ -621,10 +624,10 @@ function shoot(game, actor, w, def) {
 function melee(game, actor) {
   const fx = Math.sin(actor.yaw), fz = Math.cos(actor.yaw);
   let best = null, bd = FISTS.range;
-  for (const o of game.actors) {
+  for (const o of game.alvos) {
     if (o === actor || o.team === actor.team || !o.alive || o.mode !== 'ground') continue;
-    const dx = o.pos.x - actor.pos.x, dz = o.pos.z - actor.pos.z, d = Math.hypot(dx, dz);
-    if (d < bd && Math.abs(o.pos.y - actor.pos.y) < 1.3 && (dx * fx + dz * fz) / (d || 1) > 0.35) { bd = d; best = o; }
+    const dx = o.pos.x - actor.pos.x, dz = o.pos.z - actor.pos.z, d = Math.max(0.1, Math.hypot(dx, dz) - (o.raio ? 3 : 0));
+    if (d < bd && Math.abs(o.pos.y - actor.pos.y) < 1.3 && (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1) > 0.35) { bd = d; best = o; }
   }
   if (!best) return;
   const point = new THREE.Vector3(best.pos.x, best.pos.y + 1.2, best.pos.z);

@@ -25,6 +25,8 @@ export class Sync {
     link.onEvents = (list) => { for (const ev of list) try { this.apply(ev); } catch (e) { console.warn('evento', ev?.[0], e); } };
     link.onOwners = (o) => this.setOwners(o);
     link.onAviso = (t, c) => game.hud.toast(t, c);
+    link.onFim = (p) => game.x4?.acaba(p[0], p[1], true);
+    link.onPlacar = (p) => { if (game.x4 && !game.x4.fim) game.x4.placar = p; };
     this.setOwners(link.owners);
     link.pega();
   }
@@ -241,6 +243,14 @@ export class Sync {
       const kind = ev[10] || 'weapon';
       if (!g.loot.byId.has(ev[1]) && (kind === 'weapon' ? WEAPONS : kind === 'item' ? ITEMS : AMMO)[ev[2]]) g.loot.add(kind, ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], ...(ev[11] ? { queda: Math.min(40, ev[11]) } : { toss: [ev[8], ev[9], 3] }) });
     } else if (k === 'm') g.ev.cai(ev[1], ev[2]);
+    else if (k === 'g') { if (a?.remote && A[ev[2]]) g.volta.pega(a, A[ev[2]], true); }
+    else if (k === 'v') { const m = A[ev[2]]; if (!m) return; if (g.x4) { if (m.remote) g.x4.renasce(m, ev[3], ev[4]); } else g.volta.renasce(m, ev[3], ev[4], a); }
+    else if (k === 'Y') g.chefe.chega(ev[1], ev[2]);
+    else if (k === 'A') g.chefe.ataque(ev[1], ev[2], ev[3], ev[4], ev[5]);
+    else if (k === 'b') g.chefe.chegou(ev[1], ev[2], ev[3], ev[4], ev[5], ev[6]);
+    else if (k === 'B') { if (g.chefe.dono && a) g.chefe.perde(clamp(Number(ev[2]) || 0, 0, 260), a); }
+    else if (k === 'Z') g.chefe.cai(a || null);
+    else if (k === 'E') g.x4?.acaba(ev[1], ev[2], true);
     else if (k === 'f') { if (a?.remote) g.falas.chega(a, ev[2], ev[3], ev[4], ev[5]); }
     else if (k === 'w') { if (a?.remote) g.powers.buildWall(a, ev[2], ev[3], ev[4], ev[5], ev[6]); }
     else if (k === 'h') { const w = g.powers.walls.find((x) => x.id === ev[1]); if (w) g.powers.hitWall(w, ev[2], true); }

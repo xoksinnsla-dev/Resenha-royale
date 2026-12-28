@@ -81,10 +81,10 @@ export class ContaLocal extends Conta {
     return {};
   }
   // fim de partida: R.P. só para quem vence; ranqueada mexe nos pontos sempre
-  async premia({ win, place, total, kills, modo }) {
-    const p = this.perfil, antes = p.pr, rp = premioRP({ win, kills, modo }), dpr = modo === 'ranqueada' ? pontosRanque({ place, teams: total, kills, pr: p.pr }) : 0;
+  async premia({ win, place, total, kills, modo, empate }) {
+    const p = this.perfil, antes = p.pr, rp = premioRP({ win, kills, modo, empate }), dpr = modo === 'ranqueada' ? pontosRanque({ place, teams: total, kills, pr: p.pr }) : 0;
     p.rp += rp; p.total += rp; p.pr += dpr;
-    p.partidas++; if (win) p.vitorias++; p.abates += kills; p.melhor = p.melhor ? Math.min(p.melhor, place) : place;
+    p.partidas++; if (win) p.vitorias++; p.abates += kills; if (modo !== 'x4') p.melhor = p.melhor ? Math.min(p.melhor, place) : place;
     this.salva();
     return { rp, dpr, antes, pr: p.pr };
   }

@@ -594,7 +594,7 @@ export class Powers {
 
   firstHit(a, origin, dir, max) {
     let best = null;
-    for (const o of this.game.actors) {
+    for (const o of this.game.alvos) {
       if (o.team === a.team || !o.alive || o.mode === 'plane') continue;
       const r = rayActor(origin, dir, o, best ? best.t : max);
       if (r) best = { t: r.t, head: r.head, actor: o };
@@ -923,13 +923,13 @@ export class Powers {
     a.eye(_v);
     _w.subVectors(a.aimPoint, _v).normalize();
     const to = new THREE.Vector3();
-    for (const o of this.game.actors) {
+    for (const o of this.game.alvos) {
       if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly') || o.locked || o.invisT > 0) continue;
       to.set(o.pos.x, o.pos.y + 1, o.pos.z).sub(_v);
       const d = to.length();
       if (d > 75) continue;
       to.divideScalar(d || 1);
-      const ang = Math.acos(clamp(to.dot(_w), -1, 1)), see = rayWorld(this.game.world, _v, to, d).t >= d - 0.6;
+      const ang = Math.acos(clamp(to.dot(_w), -1, 1)), see = rayWorld(this.game.world, _v, to, d).t >= d - (o.raio ? 2.5 : 0.6);
       const s = ang * (d < 9 ? 0.35 : 1) + d / 90 + (see ? 0 : 0.5) + (o.down ? 0.5 : 0);
       if (s < bs) { bs = s; best = o; }
     }
@@ -993,8 +993,9 @@ export class Powers {
           s.hits++;
         } else pos.addScaledVector(s.dir, go);
         let hit = null;
-        for (const o of g.actors) {
+        for (const o of g.alvos) {
           if (o.team === a.team || !o.alive || o.locked || o.mode === 'plane' || o.mode === 'heli') continue;
+          if (o.raio) { if (o.toca(pos, 0.3)) { hit = o; break; } continue; }
           const top = o.down ? 0.8 : 1.7, y = clamp(pos.y, o.pos.y + 0.15, o.pos.y + top);
           if (Math.hypot(o.pos.x - pos.x, y - pos.y, o.pos.z - pos.z) < 0.62) { hit = o; break; }
         }
@@ -1576,7 +1577,7 @@ export class Powers {
   updateBots() {
     const g = this.game;
     for (const [a, brain] of g.brains) {
-      if (!a.alive || a.remote || a.down || a.reviving || a.mode !== 'ground' || a.locked || a.stunT > 0 || g.time < 25) continue;
+      if (!a.alive || a.remote || a.down || a.reviving || a.mode !== 'ground' || a.locked || a.stunT > 0 || g.time < (g.x4 ? 9 : 25)) continue;
       const t = brain.target, seen = t && brain.visible, d = t ? a.pos.distanceTo(t.pos) : 1e9;
       if (seen && a.walls > 0 && g.time - a.lastHurt < 1 && Math.random() < 0.3) { a.yaw = Math.atan2(t.pos.x - a.pos.x, t.pos.z - a.pos.z); this.wall(a); }
       if (a.abCd > 0) continue;

@@ -7,6 +7,7 @@ import { LANCA } from './vehicles.js';
 import { DOWN } from './config.js';
 import { NOME_TIME } from './regras.js';
 import { Gas } from './gas.js';
+import { VOLTA } from './volta.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -265,7 +266,9 @@ export class HUD {
     // barra de progresso (recarga / cura)
     let prog = null, label = '';
     const helper = p.down ? this.time.find((t) => t.m.reviving?.who === p)?.m : null;
-    if (p.reviving) { prog = p.reviving.t / DOWN.revive; label = 'Levantando ' + p.reviving.who.name; }
+    const lig = game.volta.ligando.get(p);
+    if (lig) { prog = Math.min(1, lig.t / VOLTA.liga); label = 'Chamando ' + (game.volta.comigo(p)[0]?.a.name || '') + '…'; }
+    else if (p.reviving) { prog = p.reviving.t / DOWN.revive; label = 'Levantando ' + p.reviving.who.name; }
     else if (helper) { prog = Math.min(1, helper.reviving.t / DOWN.revive); label = helper.name + ' está te levantando'; }
     else if (p.healing) { prog = p.healing.t / p.healing.dur; label = 'Usando ' + ITEMS[p.healing.kind].name; }
     else if (p.reloadT != null && p.def) { prog = p.reloadT / p.def.reload; label = 'Recarregando'; }
@@ -290,8 +293,9 @@ export class HUD {
     // interação
     let prompt = '', color = '#ffd23f';
     if (ground) {
-      const n = game.loot.nearest(p.pos), fallen = game.fallen(p);
+      const n = game.loot.nearest(p.pos), fallen = game.fallen(p), tel = !fallen && game.volta.pode(p);
       if (fallen) { prompt = p.reviving ? 'Parar de levantar' : 'Levantar ' + fallen.name; color = '#62f08a'; }
+      else if (tel) { const q = game.volta.comigo(p); prompt = lig ? 'Parar de ligar' : `Ligar e trazer ${q.length > 1 ? 'os ' + q.length : q[0].a.name} de volta`; }
       else if (n) {
         if (n.chest) prompt = 'Abrir baú';
         else if (n.item.kind === 'weapon') prompt = 'Pegar ' + WEAPONS[n.item.type].name + ' · ' + RARITY[n.item.rarity].name;
@@ -305,9 +309,10 @@ export class HUD {
       const v = game.vehicles.near(p);
       if (v) { prompt = 'Dirigir ' + v.k.label.toLowerCase(); color = '#8ff0ff'; }
     }
-    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : 'PEGAR');
+    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
     this.equipe(p, W, H, cam);
     game.falas?.update(W, H, cam);
+    game.volta.marca(W, H, cam);
     // lançador
     const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !game.over;
     this.set('lanca', !gun, 'hidden');
@@ -510,6 +515,8 @@ export class HUD {
       g.setLineDash([]);
     }
     this.icons(g, toX, toY, 5, (v) => Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) < span * 0.7);
+    game.volta.mapa(g, toX, toY, 9, (o) => Math.hypot(o.x - focus.x, o.z - focus.z) < span * 0.7, false);
+    if (game.chefe.alive) { const c = game.chefe.pos, h = S / 2 - 14; this.coroa(g, S / 2 + THREE.MathUtils.clamp((c.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((c.z - focus.z) * k, -h, h), 11); }
     for (const { m, cor } of this.time) if (m.alive) { const h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : cor); }
     for (const m of game.falas?.marcas || []) { // marcas do time
       const h = S / 2 - 9, x = S / 2 + THREE.MathUtils.clamp((m.x - focus.x) * k, -h, h), y = S / 2 + THREE.MathUtils.clamp((m.z - focus.z) * k, -h, h), pul = 7 + Math.sin(game.time * 7) * 2;
@@ -532,6 +539,12 @@ export class HUD {
     }
   }
 
+  // onde está o chefão
+  coroa(g, x, y, s) {
+    g.fillStyle = '#ffb224'; g.strokeStyle = '#1b1530'; g.lineWidth = s * 0.35; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(x - s, y + s * 0.7); g.lineTo(x - s, y - s * 0.6); g.lineTo(x - s * 0.45, y); g.lineTo(x, y - s * 0.95); g.lineTo(x + s * 0.45, y); g.lineTo(x + s, y - s * 0.6); g.lineTo(x + s, y + s * 0.7); g.closePath(); g.stroke(); g.fill();
+  }
+
   drawBigMap() {
     const c = $('mapc'), g = c.getContext('2d', { willReadFrequently: true }), S = c.width, game = this.game;
     const k = S / (HALF * 2);
@@ -550,6 +563,8 @@ export class HUD {
       g.fillText(p.name, toX(p.x), toY(p.z));
     }
     this.icons(g, toX, toY, 8, () => true);
+    game.volta.mapa(g, toX, toY, 13, () => true, true);
+    if (game.chefe.alive) this.coroa(g, toX(game.chefe.pos.x), toY(game.chefe.pos.z), 17);
     for (const { m, cor } of this.time) if (m.alive) this.arrow(g, toX(m.pos.x), toY(m.pos.z), m.yaw, 12, m.down ? '#ff3d73' : cor);
     const d = game.deploy;
     if (d && this.p.mode === 'plane') {
@@ -562,18 +577,23 @@ export class HUD {
     } else this.arrow(g, toX(this.p.pos.x), toY(this.p.pos.z), game.ctl.yaw, 14, '#ffd23f');
   }
 
-  end({ win, place, total, kills, damage, time, by, tam = 1, modo }) {
+  end({ win, place, total, kills, damage, time, by, tam = 1, modo, placar, empate }) {
     const duo = tam > 1, meu = tam === 2 ? 'a sua dupla' : 'o seu ' + NOME_TIME[tam];
     const e = $('end');
     e.classList.toggle('win', win);
     $('endPlace').textContent = '#' + place;
     $('endTitle').textContent = win ? (duo ? 'VOCÊS SÃO OS REIS DA RESENHA!' : 'VOCÊ É O REI DA RESENHA!') : duo ? (tam === 2 ? 'Sua dupla foi eliminada' : `Seu ${NOME_TIME[tam]} foi eliminado`) : 'Você foi eliminado';
     $('endBy').textContent = (win ? (duo ? `Sobrou só ${meu} entre ${total}` : `Sobrou só você entre ${total}`) : by) + (modo === 'treino' ? ' · treino não dá prêmio' : '');
+    if (placar) {
+      $('endPlace').textContent = `${placar[0]} × ${placar[1]}`;
+      $('endTitle').textContent = empate ? 'EMPATE NA RESENHA' : win ? 'SEU TIME VENCEU!' : 'Seu time perdeu';
+      $('endBy').textContent = `4x4 · ${this.game.x4?.l.nome || 'Arena'}`;
+    }
     $('premio').classList.add('hidden');
     $('sKills').textContent = kills;
     $('sDmg').textContent = Math.round(damage);
     $('sTime').textContent = clock(time);
-    $('bWatch').classList.toggle('hidden', win);
+    $('bWatch').classList.toggle('hidden', win || !!placar);
     e.classList.remove('hidden');
   }
 }

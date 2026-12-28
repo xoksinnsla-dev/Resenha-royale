@@ -58,25 +58,24 @@ const FACIL = [
 ];
 const MEDIA = [
   ['abates', 'Elimine {n} jogadores', 5], ['fuzil', 'Elimine {n} com fuzil', 3], ['sub', 'Elimine {n} com submetralhadora', 2], ['escopeta', 'Elimine {n} com escopeta', 2],
-  ['top10', 'Fique entre os 10 últimos vivos {n} vezes', 2], ['dano', 'Cause {n} de dano', 700], ['lancador', 'Voe no lançador {n} vezes', 2], ['minutos', 'Sobreviva {n} minutos no total', 10],
+  ['top10', 'Fique entre os 10 últimos vivos {n} vezes', 2], ['dano', 'Cause {n} de dano', 700], ['lancador', 'Voe no lançador {n} vezes', 2], ['voltas', 'Traga {n} parceiro de volta pelo orelhão', 1], ['minutos', 'Sobreviva {n} minutos no total', 10],
 ];
 const DIFICIL = [
   ['cabeca', 'Elimine {n} com tiro na cabeça', 3], ['vitorias', 'Vença {n} partida', 1], ['longe', 'Elimine {n} de mais de 50 metros', 2],
   ['soco', 'Elimine {n} no soco', 1], ['sniper', 'Elimine {n} com sniper', 2], ['chefe', 'Cause {n} de dano no chefão', 400], ['x4', 'Vença {n} partida 4x4', 1],
 ];
-const EM_BREVE = ['chefe', 'x4']; // só entram no sorteio quando o chefão e o 4x4 chegarem
 export const PREMIO_MISSAO = [{ rp: 20, xp: 40 }, { rp: 35, xp: 60 }, { rp: 60, xp: 100 }];
 export const PREMIO_TODAS = { rp: 50, xp: 50 };
 const LISTAS = [FACIL, MEDIA, DIFICIL];
 const semear = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 export function missoesDo(dia, quem) {
   const R = sorteio(semear(quem) ^ Math.imul(dia, 2654435761));
-  return LISTAS.map((l) => { l = l.filter((x) => !EM_BREVE.includes(x[0])); const [k, , n] = l[(R() * l.length) | 0]; return { k, n, p: 0 }; });
+  return LISTAS.map((l) => { const [k, , n] = l[(R() * l.length) | 0]; return { k, n, p: 0 }; });
 }
 export const textoMissao = (m, i) => (LISTAS[i].find((x) => x[0] === m.k)?.[1] || '').replace('{n}', m.n.toLocaleString('pt-BR'));
 
 // o que uma partida pode render, no máximo (o servidor corta o que passar disso)
-const TETO = { baus: 30, curas: 40, partidas: 1, poderes: 60, paredes: 60, metros: 12000, abates: 40, fuzil: 40, sub: 40, escopeta: 40, sniper: 40, top10: 1, dano: 9000, lancador: 25, minutos: 40, cabeca: 40, vitorias: 1, longe: 40, soco: 40, chefe: 4000, x4: 1, lugar: 24, levantou: 20 };
+const TETO = { baus: 30, curas: 40, partidas: 1, poderes: 60, paredes: 60, metros: 12000, abates: 40, fuzil: 40, sub: 40, escopeta: 40, sniper: 40, top10: 1, dano: 9000, lancador: 25, minutos: 40, cabeca: 40, vitorias: 1, longe: 40, soco: 40, chefe: 4000, x4: 1, lugar: 24, levantou: 20, fichas: 20, voltas: 12, derrotou: 4 };
 export function limpaFeitos(f) {
   const o = {};
   for (const k in TETO) { const v = Math.floor(Number(f?.[k]) || 0); if (v > 0) o[k] = Math.min(TETO[k], v); }

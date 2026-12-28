@@ -131,7 +131,7 @@ export class Vehicles {
     this.byId = new Map();
     this.shots = 0;
     let n = 0;
-    for (const [kind, x, z] of SPOTS) {
+    for (const [kind, x, z] of game.x4 ? [] : SPOTS) {
       const s = roadSpot(x, z);
       if (s && game.world.terrain.heightAt(s.x, s.z) > 0.5) this.add(kind, s.x, s.z, s.yaw, n);
       n++;

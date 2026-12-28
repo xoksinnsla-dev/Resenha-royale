@@ -299,6 +299,26 @@ claude-share{--claude-background:#3fe08f;--claude-color:#1a1433;--claude-radius:
 #ping{position:absolute;right:0;top:100%;margin-top:2px;font-size:10px;opacity:.85;white-space:nowrap;font-variant-numeric:tabular-nums}
 #ping.lento{color:#ffb26b}
 #bPause{width:36px;height:36px;border-radius:10px;background:var(--noite-a);font-size:14px;letter-spacing:-1px}
+/* 4x4: placar no lugar da bússola */
+#placar{display:none;position:absolute;top:max(5px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);align-items:stretch;font-family:var(--titulo);font-weight:400;border-radius:12px;overflow:hidden;background:var(--noite-a)}
+body.x4 #placar{display:flex}
+body.x4 #compass,body.x4 #zoneinfo,body.x4 #topright .counter:first-child{display:none}
+#placar div{min-width:66px;text-align:center;padding:1px 10px 3px}
+#placar small{display:block;font-family:var(--texto);font-weight:900;font-size:9.5px;opacity:.9}
+#placar b{font-weight:400;font-size:25px;line-height:.95;font-variant-numeric:tabular-nums}
+#placar .nos{background:#1f8fd0}#placar .eles{background:#d62850}
+#placar strong{font-weight:400;font-size:21px;min-width:70px;text-align:center;align-self:center;font-variant-numeric:tabular-nums}
+#placar.fim strong{color:#ff8fab;animation:pisca .8s steps(2) infinite}
+.port #placar{top:122px}
+#voltando{position:absolute;left:50%;top:43%;transform:translate(-50%,-50%);font-family:var(--titulo);font-weight:400;font-size:clamp(24px,5vw,38px);-webkit-text-stroke:7px var(--noite);paint-order:stroke fill;white-space:nowrap}
+/* vida do chefão */
+#chefeBar{position:absolute;top:52px;left:50%;transform:translateX(-50%);width:min(270px,40%);text-align:center}
+#chefeBar b{font-family:var(--titulo);font-weight:400;font-size:15px;color:#ffd98a;-webkit-text-stroke:4px var(--noite);paint-order:stroke fill}
+#chefeBar p{margin:0;height:12px;border-radius:7px;background:rgba(10,6,20,.75);border:2px solid var(--noite);overflow:hidden}
+#chefeBar i{display:block;height:100%;width:100%;border-radius:4px;background:linear-gradient(#ffd23f,#ff8a1f);transition:width .18s linear}
+#chefeBar.brabo i{background:linear-gradient(#ff7a4a,#e2183f)}
+.port #chefeBar{top:172px;width:60%}
+.short #chefeBar{top:40px}
 #feed{position:absolute;right:max(8px,env(safe-area-inset-right));top:62px;display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:12px}
 .row{background:var(--noite-a);border-radius:7px;padding:3px 8px;display:flex;gap:6px;animation:entra .25s ease-out}
 .row i{font-style:normal;opacity:.65;font-weight:700}
@@ -636,7 +656,7 @@ body.down #slotrow{display:none}
 #bars::before,#bars::after{content:"";position:absolute;left:0;right:0;height:0;background:#05050a;transition:height .35s ease}
 #bars::before{top:0}#bars::after{bottom:0}
 body.cine #bars::before,body.cine #bars::after{height:11%}
-body.cine #touch,body.cine #topleft,body.cine #topright,body.cine #bottom,body.cine #compass,body.cine #prompt,body.cine #cross,body.cine #toast,body.cine #feed{visibility:hidden}
+body.cine #touch,body.cine #topleft,body.cine #topright,body.cine #bottom,body.cine #compass,body.cine #placar,body.cine #chefeBar,body.cine #prompt,body.cine #cross,body.cine #toast,body.cine #feed{visibility:hidden}
 #armor{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);background:linear-gradient(90deg,#d9622b,#f4a15f);border:2px solid #fff6ec;border-radius:9px;padding:2px 10px;font-size:12px;white-space:nowrap}
 .short #armor{bottom:78px}
 /* habilidades, parede e efeitos */
@@ -735,6 +755,9 @@ body.heli #touch [data-btn="jump"]{display:none}
       <div class="barra forca" data-barra="forca" role="slider" aria-label="Força"><i></i><b></b><kbd>T / G</kbd><span>FORÇA</span></div>
       <button type="button" id="bLancar">LANÇAR<small></small></button>
     </div>
+    <div id="placar"><div class="nos"><small>SEU TIME</small><b>0</b></div><strong>3:00</strong><div class="eles"><small>RIVAIS</small><b>0</b></div></div>
+    <div id="voltando" class="hidden"></div>
+    <div id="chefeBar" class="hidden"><b>CAPIVARÃO</b><p><i></i></p></div>
     <canvas id="compass" width="600" height="44"></canvas>
     <div id="topright">
       <div class="counter"><b id="alive">24</b>vivos</div>
@@ -824,7 +847,7 @@ body.heli #touch [data-btn="jump"]{display:none}
         <div class="seg" id="diff" aria-label="Dificuldade dos bots"><button type="button" data-d="facil">Fácil</button><button type="button" data-d="medio">Médio</button><button type="button" data-d="dificil">Difícil</button></div>
       </div>
       <div class="seg" id="times" aria-label="Tamanho do time"><button type="button" data-tam="1">Solo</button><button type="button" data-tam="2">Duo</button><button type="button" data-tam="3">Trio</button><button type="button" data-tam="4">Squad</button></div>
-      <div class="seg" id="modos" aria-label="Modo de jogo"><button type="button" data-modo="casual">Casual</button><button type="button" data-modo="ranqueada">Ranqueada</button><button type="button" data-modo="treino">Treino</button></div>
+      <div class="seg" id="modos" aria-label="Modo de jogo"><button type="button" data-modo="casual">Casual</button><button type="button" data-modo="ranqueada">Ranqueada</button><button type="button" data-modo="x4">4x4</button><button type="button" data-modo="treino">Treino</button></div>
       <p id="modoTxt"></p>
       <button type="button" class="big" id="play">JOGAR</button>
       <p id="rede"></p>
