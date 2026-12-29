@@ -1,4 +1,5 @@
 // Porta de entrada do site: entrega o jogo e encaminha contas, lobby e partidas.
+import { temporadaDe } from '../public/src/temporada.js';
 export { Hub } from './hub.js';
 export { Partida } from './partida.js';
 
@@ -19,6 +20,8 @@ async function discord(env, req) {
   } catch { return nao(502, 'Discord não respondeu'); }
 }
 
+// na Temporada 1 o ícone e a capa do jogo são os de 2027
+const CAPA27 = { '/icone-192.png': '/2027/icone-192.png', '/icone-512.png': '/2027/icone-512.png', '/manifest.webmanifest': '/2027/manifest.webmanifest', '/capa.png': '/2027/icone-512.png' };
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), rota = url.pathname, ws = req.headers.get('upgrade') === 'websocket';
@@ -34,6 +37,14 @@ export default {
     const p = /^\/ws\/partida\/([a-f0-9]{16})$/.exec(rota);
     if (p && ws) return env.PARTIDA.get(env.PARTIDA.idFromName(p[1])).fetch(req);
     if (rota.startsWith('/ws/')) return nao(404, 'Nada aqui');
+    if (CAPA27[rota]) {
+      const c = temporadaDe(Date.now() + (Number(env.SALTO) || 0)) === 2 ? CAPA27[rota] : rota === '/capa.png' ? '/icone-512.png' : rota, r = new Response((await env.ASSETS.fetch(new Request(new URL(c, req.url)))).body, { headers: { 'content-type': rota.endsWith('.png') ? 'image/png' : 'application/manifest+json', 'cache-control': 'public, max-age=600' } });
+      return r;
+    }
+    if (rota === '/') { // quem recebe o link vê a capa do jogo
+      const r = await env.ASSETS.fetch(req);
+      try { return new HTMLRewriter().on('meta[property="og:image"]', { element(e) { e.setAttribute('content', `${url.origin}/capa.png?t=${temporadaDe()}`); } }).transform(r); } catch { return r; }
+    }
     return env.ASSETS.fetch(req);
   },
 };

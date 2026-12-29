@@ -1,6 +1,7 @@
 // Perfil do jogador (R.P., personagens, ranque), amigos e procura de partida.
 // O mesmo lobby funciona de três jeitos: com o servidor do site, na sala ao vivo do Claude ou só neste aparelho.
-import { compraIlha, temIlha, ILHA, pedidoX1, PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
+import { abriu, temporadaDe } from './temporada.js';
+import { DA_FESTA, compraIlha, temIlha, ILHA, pedidoX1, PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
 import { SKINS_ARMA, extrasNovos, emDia, fimDa, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso } from './passe.js';
 import { arrumaCaes, mexeCaes, bitsCaes } from './matilha.js';
 import { ServidorLink, SalaLink } from './link.js';
@@ -50,6 +51,7 @@ export class ContaLocal extends Conta {
     if (a === 'tira') { usaArma(this.ex, tipo, null); this.salvaEx(); return {}; }
     if (!s) return {};
     if (!this.temArma(id)) {
+      if ((s.t || 0) > temporadaDe()) return { erro: 'Chega na virada do ano!' };
       if (!s.preco) return { erro: 'Essa skin vem no Passe da Resenha' };
       if (p.rp < s.preco) return { erro: `Faltam ${s.preco - p.rp} R.P.` };
       p.rp -= s.preco; daArma(this.ex, id);
@@ -91,6 +93,7 @@ export class ContaLocal extends Conta {
   async salvaNick(n) { this.perfil.nick = limpaNick(n); this.salva(); return {}; }
   async usa(id) { if (this.tem(id)) { this.perfil.skin = id; this.salva(); } return {}; }
   async compra(id) {
+    if (DA_FESTA.includes(id) && !abriu()) return { erro: 'Chega na virada do ano!' };
     const p = this.perfil, preco = PRECOS[id];
     if (preco == null || this.tem(id)) return {};
     if (p.rp < preco) return { erro: `Faltam ${preco - p.rp} R.P.` };

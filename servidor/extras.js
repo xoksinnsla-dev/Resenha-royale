@@ -1,4 +1,5 @@
 // Skins de arma, missões, Passe da Resenha (com Pix) e clãs. Entra como uma camada da mesa principal (hub.js).
+import { nomeDa } from '../public/src/temporada.js';
 import { PRECOS, limpaNick, compraIlha, temIlha, ILHA } from '../public/src/regras.js';
 import { SKINS_ARMA, PRECO_PASSE, extrasNovos, emDia, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso, fimDa, temporadaDe } from '../public/src/passe.js';
 import { arrumaCaes, mexeCaes, bitsCaes } from '../public/src/matilha.js';
@@ -61,6 +62,7 @@ export const Extras = (Base) => class extends Base {
     if (c.a === 'tira') { usaArma(e, String(c.tipo), null); this.poeEx(j.id, e); return this.ficha(j); }
     if (!s) return { erro: 'Skin desconhecida' };
     if (!e.armas.includes(c.id)) {
+      if ((s.t || 0) > temporadaDe()) return { erro: 'Chega na virada do ano!' };
       if (!s.preco) return { erro: 'Essa skin vem no Passe da Resenha' };
       if (j.rp < s.preco) return { erro: `Faltam ${s.preco - j.rp} R.P.` };
       this.sql.exec('UPDATE jogadores SET rp = rp - ? WHERE id = ?', s.preco, j.id);
@@ -148,7 +150,7 @@ export const Extras = (Base) => class extends Base {
   mp(caminho, o = {}) { return fetch((this.env.MP_URL || 'https://api.mercadopago.com') + caminho, { ...o, headers: { authorization: 'Bearer ' + this.env.MP_TOKEN, 'content-type': 'application/json', ...o.headers } }); }
   async mpCria(k, origem) {
     const r = await this.mp('/v1/payments', { method: 'POST', headers: { 'x-idempotency-key': k.id }, body: JSON.stringify({
-      transaction_amount: k.valor / 100, description: `Passe da Resenha, temporada ${temporadaDe()}`, payment_method_id: 'pix', external_reference: k.id,
+      transaction_amount: k.valor / 100, description: `Passe da Resenha, ${nomeDa(temporadaDe())}`, payment_method_id: 'pix', external_reference: k.id,
       ...(origem.startsWith('https:') ? { notification_url: origem + '/api/mp' } : {}), payer: { email: `${k.id.toLowerCase()}@${new URL(origem).hostname}` },
     }) });
     const d = await r.json().catch(() => ({})), q = d.point_of_interaction?.transaction_data?.qr_code;

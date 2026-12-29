@@ -6,6 +6,7 @@ import { N, STEP } from './terrain.js';
 import { HALF, clamp, lerp, smooth } from './layout.js';
 import { sorteio } from './regras.js';
 import { claridade } from './armas.js';
+import { FESTA } from './temporada.js';
 
 const PI = Math.PI, C = (s) => new THREE.Color(s);
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -38,6 +39,8 @@ export function roteiro(seed, curto) {
     o.vel = 1.15 + R() * 0.55; // horas por minuto
     for (let t = 45 + R() * 60; t < TEMPO;) { const d = 95 + R() * 65; janelas.push([t, d, 0.72 + R() * 0.28]); t += d + 70 + R() * 75; }
   }
+  // Temporada 1: a maioria das partidas começa anoitecendo, para os fogos aparecerem
+  if (FESTA && !curto) { const Q = sorteio(seed ^ 0x2027); if (Q() < 0.72) o.hora = 17.9 + Q() * 1.5; }
   for (const [ini, d, f] of janelas) for (let t = Math.max(0, Math.floor(ini - 30)); t < Math.min(TEMPO, ini + d + 45); t++) {
     o.chuva[t] = Math.max(o.chuva[t], f * smooth(ini, ini + 14, t) * (1 - smooth(ini + d - 16, ini + d, t)));
     o.nuvem[t] = Math.max(o.nuvem[t], smooth(ini - 28, ini - 2, t) * (1 - smooth(ini + d - 4, ini + d + 38, t)));
@@ -81,7 +84,7 @@ export class Clima {
   }
   acaba() { this.game = null; this.r = null; this.audio.chuva(0); this.lobby(); }
   // no lobby é sempre um dia bonito
-  lobby() { this.aplica({ hora: 13, chuva: 0, nuvem: 0, molha: 0, lama: 0, agua: 0 }); this.some(); }
+  lobby() { this.aplica({ hora: FESTA ? 19.25 : 13, chuva: 0, nuvem: 0, molha: 0, lama: 0, agua: 0 }); this.some(); }
   some() { this.chuvaM.visible = this.respM.visible = false; if (this.bolt) this.bolt.visible = false; }
 
   em(k, t) { const a = this.r[k], i = clamp(Math.floor(t), 0, TEMPO - 2); return lerp(a[i], a[i + 1], clamp(t - i, 0, 1)); }

@@ -1,5 +1,6 @@
 // Missões do dia, Passe da Resenha e skins de arma: as contas que o jogo e o servidor fazem iguais.
 import { sorteio } from './regras.js';
+import { temporadaDe, fimDa, hoje } from './temporada.js';
 
 // ---------------------------------------------------------------- skins de arma
 // preco: compra com R.P. · passe: só no passe ('g' trilha grátis, 'p' trilha paga)
@@ -25,6 +26,15 @@ export const SKINS_ARMA = {
   ouros: { arma: 'sniper', nome: 'Sniper de Ouro', passe: 'p' },
   cristal: { arma: 'shotgun', nome: 'Escopeta de Cristal', passe: 'p' },
   lenda: { arma: 'rifle', nome: 'Fuzil Lenda da Resenha', passe: 'p' },
+  // Temporada 1 · Ano Novo (t: a partir de qual temporada aparece)
+  uvas: { arma: 'pistol', nome: 'Pistola Doze Uvas', preco: 350, t: 2 },
+  globo: { arma: 'smg', nome: 'Sub Globo de Espelhos', preco: 850, t: 2 },
+  estrelinha: { arma: 'pistol', nome: 'Pistola Estrelinha', passe: 'g', t: 2 },
+  confete: { arma: 'smg', nome: 'Sub Canhão de Confete', passe: 'g', t: 2 },
+  rolha: { arma: 'shotgun', nome: 'Escopeta Estoura-Rolha', passe: 'g', t: 2 },
+  rojao: { arma: 'rifle', nome: 'Fuzil Rojão', passe: 'p', t: 2 },
+  fogos: { arma: 'sniper', nome: 'Sniper Fogos de Artifício', passe: 'p', t: 2 },
+  virada: { arma: 'rifle', nome: 'Fuzil da Virada 2027', passe: 'p', t: 2 },
 };
 // lista curta que vai na partida: só ids que existem, uma por tipo de arma
 export function armasEmUso(uso) {
@@ -35,20 +45,24 @@ export function armasEmUso(uso) {
 
 // ---------------------------------------------------------------- temporada e passe
 const DIA = 86400e3, FUSO = 3 * 3600e3; // o dia vira à meia-noite de Brasília
-export const INICIO = Date.UTC(2026, 11, 28, 3), DIAS = 60;
+export { temporadaDe, fimDa };
 export const NIVEIS = 50, XP_NIVEL = 100, PRECO_PASSE = 100; // centavos
-export const temporadaDe = (t = Date.now()) => Math.max(1, Math.floor((t - INICIO) / (DIAS * DIA)) + 1);
-export const fimDa = (n) => INICIO + n * DIAS * DIA;
 export const diaDe = (t = Date.now()) => Math.floor((t - FUSO) / DIA);
 export const nivelPasse = (xp) => Math.min(NIVEIS, Math.floor(xp / XP_NIVEL));
-const GRATIS = { 10: 'pao', 25: 'gelo', 40: 'ourop' };
-const PAGA = { 1: 'trovao', 8: 'neon', 15: 'lava', 22: 'galaxia', 30: 'dragao', 38: 'ouros', 45: 'cristal', 50: 'lenda' };
-export function premioNivel(n, paga) {
-  const arma = (paga ? PAGA : GRATIS)[n];
+// prêmios de cada temporada: trilha grátis e trilha paga
+const TRILHA = {
+  1: [{ 10: 'pao', 25: 'gelo', 40: 'ourop' }, { 1: 'trovao', 8: 'neon', 15: 'lava', 22: 'galaxia', 30: 'dragao', 38: 'ouros', 45: 'cristal', 50: 'lenda' }],
+  2: [{ 10: 'estrelinha', 25: 'confete', 40: 'rolha' }, { 1: 'rojao', 8: 'neon', 15: 'lava', 22: 'galaxia', 30: 'dragao', 38: 'fogos', 45: 'cristal', 50: 'virada' }],
+};
+export function premioNivel(n, paga, t = temporadaDe()) {
+  const arma = (TRILHA[t] || TRILHA[2])[paga ? 1 : 0][n];
   if (arma) return { arma };
   if (paga) return { rp: n % 5 ? 30 : 80 };
   return n === NIVEIS ? { rp: 300 } : n % 5 === 0 ? { rp: 50 } : n % 2 === 0 ? { rp: 20 } : null;
 }
+
+// skins de arma que já podem aparecer na loja
+export const armasDaLoja = (t = temporadaDe()) => Object.keys(SKINS_ARMA).filter((k) => (SKINS_ARMA[k].t || 0) <= t);
 
 // ---------------------------------------------------------------- missões do dia
 // [chave do feito, texto, meta]; uma de cada nível por dia
@@ -91,10 +105,14 @@ export function xpPartida(f, modo) {
 // ---------------------------------------------------------------- o que fica guardado de cada pessoa
 export const extrasNovos = () => ({ armas: [], uso: {}, passe: { t: 0, xp: 0, g: 0, p: 0, pago: 0 }, mis: { d: 0, l: [], fim: 0 } });
 // vira o dia e a temporada; devolve true se mudou
-export function emDia(e, quem, agora = Date.now()) {
+export function emDia(e, quem, agora = hoje()) {
   let mudou = false;
   const t = temporadaDe(agora), d = diaDe(agora);
-  if (e.passe.t !== t) { e.passe = { t, xp: 0, g: 0, p: 0, pago: 0 }; mudou = true; }
+  if (e.passe.t !== t) { // temporada nova: entrega o que ficou sem pegar e zera; quem pagou na pré-temporada segue com o passe na Temporada 1
+    const l = e.passe.t ? prontos(e) : [], deve = (e.passe.deve || 0) + l.reduce((s, p) => s + (p.rp || 0), 0);
+    for (const p of l) if (p.arma) daArma(e, p.arma);
+    e.passe = { t, xp: 0, g: 0, p: 0, pago: e.passe.t === 1 && t === 2 && e.passe.pago ? 1 : 0, ...(deve ? { deve } : {}) }; mudou = true;
+  }
   if (e.mis.d !== d) { e.mis = { d, l: missoesDo(d, quem), fim: 0 }; mudou = true; }
   return mudou;
 }
@@ -113,14 +131,15 @@ export function somaFeitos(e, f, modo) {
 export function daArma(e, id) { if (e.armas.includes(id)) return false; e.armas.push(id); return true; }
 // prêmios do passe prontos para pegar
 export function prontos(e) {
-  const n = nivelPasse(e.passe.xp), l = [];
-  for (let i = e.passe.g + 1; i <= n; i++) { const p = premioNivel(i, false); if (p) l.push({ n: i, ...p }); }
-  if (e.passe.pago) for (let i = e.passe.p + 1; i <= n; i++) l.push({ n: i, paga: 1, ...premioNivel(i, true) });
+  const n = nivelPasse(e.passe.xp), l = e.passe.deve ? [{ n: 0, rp: e.passe.deve }] : [];
+  for (let i = e.passe.g + 1; i <= n; i++) { const p = premioNivel(i, false, e.passe.t); if (p) l.push({ n: i, ...p }); }
+  if (e.passe.pago) for (let i = e.passe.p + 1; i <= n; i++) l.push({ n: i, paga: 1, ...premioNivel(i, true, e.passe.t) });
   return l;
 }
 export function pegaPasse(e) {
   const l = prontos(e), n = nivelPasse(e.passe.xp), r = { rp: 0, armas: [] };
   for (const p of l) if (p.rp) r.rp += p.rp; else if (daArma(e, p.arma)) r.armas.push(p.arma); else r.rp += 150; // já tinha: vira R.P.
+  delete e.passe.deve;
   e.passe.g = n;
   if (e.passe.pago) e.passe.p = n;
   return r;

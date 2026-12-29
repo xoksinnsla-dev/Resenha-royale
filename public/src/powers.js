@@ -4,6 +4,7 @@ import { createCharacter } from './characters.js';
 import { Animator } from './animator.js';
 import { rayWorld, rayActor } from './actor.js';
 import { recycledParts } from './vehicles.js';
+import { maisPoderes } from './poderesfesta.js';
 
 export const POWERS = {
   break: { label: 'CLONE', name: 'Clone azul', cd: 40 },
@@ -18,6 +19,8 @@ export const POWERS = {
   tomate: { label: 'CANTAR', name: 'Cantoria', cd: 60 },
   pegueogato: { label: 'GATO', name: 'Pegue o gato', cd: 50 },
   choraxx: { label: 'CHINELO', name: 'Chinelo teleguiado', cd: 16 },
+  lia: { label: '7 ONDAS', name: 'Sete Ondas', cd: 32 },
+  rojao: { label: 'ROJÃO', name: 'Rojão da Virada', cd: 34 },
 };
 const WALL = { max: 3, refill: 10, hp: 350, life: 30, width: 3.2, height: 2.2 };
 
@@ -361,6 +364,7 @@ export class Powers {
   }
 
   dispose() {
+    this.limpaFesta();
     $('bCake').removeEventListener('click', this.onCake);
     $('bAcaraje').removeEventListener('click', this.onFood);
     $('chef').classList.add('hidden');
@@ -1623,6 +1627,8 @@ export class Powers {
         juliano: seen && d < 13,
         principe: seen && d < 26 && Math.random() < 0.5,
         otto: a.hp < 60 || (seen && d < 28),
+        lia: (seen && d < 8) || (a.hp < 50 && hurt),
+        rojao: seen && d > 7 && d < 42,
       }[a.skin];
       if (want && Math.random() < 0.55 && this.use(a, (a.skin === 'otto' || a.skin === 'choraxx') && seen ? t : null) && a.skin === 'tomate') a.sang = true;
     }
@@ -1685,7 +1691,7 @@ export class Powers {
       if (w.t >= w.dur) { this.tweens.splice(i, 1); w.end?.(); }
     }
     for (const c of [...this.cines]) this.updateCine(c, dt);
-    this.updateShoes(dt);
+    this.updateShoes(dt); this.festa(dt);
     this.updateClones(dt);
     this.updateShooters(dt);
     this.updateFlyers(dt);
@@ -1723,3 +1729,5 @@ export class Powers {
     if (force || u.inv !== inv) { u.inv = inv; $('invfx').classList.toggle('hidden', !inv); }
   }
 }
+
+maisPoderes(Powers, { part, cyl, arm, keys });

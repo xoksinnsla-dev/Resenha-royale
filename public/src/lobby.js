@@ -12,6 +12,7 @@ import { WEAPONS } from './config.js';
 import { skinMesh } from './armas.js';
 import { ARENAS } from './x4.js';
 import { SKINS_ARMA } from './passe.js';
+import { PREVIA } from './temporada.js';
 import { weaponMeta, weaponMesh } from './weapons.js';
 import { Telas, emblema } from './telas.js';
 import { ranqueDe, nivelDe, RANQUES, TIMES, timeOk } from './regras.js';
@@ -168,8 +169,8 @@ export class Lobby {
   async play(skin = null) {
     const s = this.settings, c = this.conta, tam = s.modo === 'x4' ? 4 : s.tam;
     if (this.waiting) return;
-    if (s.modo === 'x1' && !skin) return this.telas.abre('x1');
-    if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
+    if (s.modo === 'x1' && !skin && !PREVIA) return this.telas.abre('x1');
+    if (skin || PREVIA || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
     if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam, bots: Math.min(23, s.bots) }));
     if (tam > 1 && c.grupo && !c.grupo.sou) return this.recado('Quem montou o time é que começa a partida');
     if (tam > 1 && c.grupo && c.grupo.membros.length > tam) return this.recado(`Seu time tem ${c.grupo.membros.length} pessoas: escolha ${TIMES[c.grupo.membros.length]}`);

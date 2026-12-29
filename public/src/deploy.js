@@ -1,4 +1,5 @@
 // Entrada na partida: dirigível, queda livre e paraquedas.
+import { FESTA } from './temporada.js';
 import { NADO, entraNaAgua } from './agua.js';
 import * as THREE from 'three';
 import { SKINS } from './characters.js';
@@ -65,7 +66,7 @@ function makeAirship() {
     props.push(prop);
     g.add(arm, prop);
   }
-  const tex = banner('RESENHA ROYALE');
+  const tex = banner(FESTA ? 'FELIZ 2027!' : 'RESENHA ROYALE');
   const bm = new THREE.MeshBasicMaterial({ map: tex });
   for (const s of [-1, 1]) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(13, 2.45), bm);

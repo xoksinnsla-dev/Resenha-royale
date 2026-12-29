@@ -9,6 +9,8 @@ import { poeOrelhoes } from './orelhoes.js';
 import { poeCaixas } from './caixas.js';
 import { aguaFonte, FONTE } from './fonte.js';
 import { poeIlha } from './largada.js';
+import { poeFesta } from './enfeites.js';
+import { FESTA } from './temporada.js';
 import { mexeOndas } from './ondas.js';
 import { parque, animado } from './parque.js';
 import { scatter, buildVegetation } from './vegetation.js';
@@ -89,6 +91,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
   progress(0.45, 'Plantando a floresta…');
   await nextFrame();
   scatter(B);
+  if (FESTA) poeFesta(B);
   const veg = buildVegetation(B, quality);
   progress(0.6, 'Pintando as ruas…');
   await nextFrame();

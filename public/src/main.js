@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { Models, setCheapMaterials } from './assets.js';
 import { poeBrancas } from './brancas.js';
+import { Fogos } from './fogos.js';
+import { FESTA } from './temporada.js';
+import { viraAno } from './virada.js';
 import { loadDecalImages } from './characters.js';
 import { loadHeart } from './coracao.js';
 import { buildWorld } from './world.js';
@@ -131,6 +134,7 @@ async function boot(data = {}) {
   game.portraits = images.portraits;
   game.icons = images.icons;
   game.view = lite ? [140, 120, 100][level] : VIEW[quality];
+  const fogos = FESTA ? new Fogos({ scene, audio, camera, leve: lite }) : null;
   const hud = new HUD(game);
   game.hud = hud;
   game.toque = toque;
@@ -428,6 +432,10 @@ async function boot(data = {}) {
       if (game.replay) { if (!paused) tocador.quadro(dt); }
       else if (!paused || game.net) game.update(dt);
     } else return;
+    if (fogos) { // no lobby toca baixinho; na partida, o relógio é o mesmo para todos
+      const lob = state === 'lobby', x4 = game.x4?.l; fogos.alto = renderer.domElement.height; fogos.vol = lob ? 0.55 : 0.8;
+      if (lob) fogos.update(now / 1000, 2027, { cx: -15, cz: -125, lobby: true }, 1); else fogos.update(game.replay ? game.time : game.agora(), game.seed, x4 ? { cx: x4.x || 0, cz: x4.z || 0 } : { ilha: !!game.largada }, clima.e.noite);
+    }
     if (resample) { resample = false; pixels(); }
     world.update(time, dt, camera, game.view, scene.fog);
     renderer.render(scene, camera);
@@ -447,6 +455,7 @@ async function boot(data = {}) {
 
   resize();
   lobby.show();
+  viraAno({ lobby, audio, estado: () => state });
   perguntaDiscord();
   // manda a ilha para a placa de vídeo aos poucos, sem um primeiro quadro gigante
   stage = 'montando a ilha';
@@ -467,7 +476,7 @@ async function boot(data = {}) {
   progress(1, 'Bora!');
   await pause(120);
   $('loading').classList.add('hidden');
-  window.__dbg = { game, tocador, arquivo, abreReplay, clima, lobby, hud, input, camera, renderer, scene, world, startMatch, goHome, get state() { return state; } };
+  window.__dbg = { fogos, game, tocador, arquivo, abreReplay, clima, lobby, hud, input, camera, renderer, scene, world, startMatch, goHome, get state() { return state; } };
   window.__ready = true;
 }
 

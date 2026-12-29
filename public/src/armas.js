@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Batch, propMaterial } from './assets.js';
 import { WIND } from './environment.js';
 import { SKINS_ARMA } from './passe.js';
+import { FESTA_FAZ } from './armasfesta.js';
 
 const PI = Math.PI;
 const _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -60,7 +61,7 @@ const curva = (...p) => (t) => { // Bézier de 3 pontos [y, z]
   return [0, 1].map((k) => u * u * p[0][k] + 2 * u * t * p[1][k] + t * t * p[2][k]);
 };
 // arma original com outras cores: claro, escuro e madeira viram as três cores dadas
-function pinta(models, tipo, claro, escuro, madeira, extra) {
+export function pinta(models, tipo, claro, escuro, madeira, extra) {
   const g = models.geometry(tipo).clone(), c = g.attributes.color, p = g.attributes.position, A = [claro, escuro, madeira].map((x) => new THREE.Color(x));
   const novo = new Float32Array(c.count * 3);
   for (let i = 0; i < c.count; i++) {
@@ -120,7 +121,7 @@ export const claridade = (v) => { LUZ.value = v; for (const m of BRILHOS) m.colo
 
 const vivos = {};
 // materiais que se mexem: a cor é calculada na placa de vídeo, com o relógio do vento
-function vivo(modo) {
+export function vivo(modo) {
   if (vivos[modo]) return vivos[modo];
   const corpo = {
     galaxia: `
@@ -146,6 +147,17 @@ function vivo(modo) {
       float h = p.z * 1.25 - time * 0.28 + p.y * 0.7; vec3 cor = 0.55 + 0.45 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));
       float f = smoothstep(0.86, 1.0, sin((p.z + p.y * 0.5) * 9.0 - time * 3.2)); vec3 g = floor(p * 80.0); float s = step(0.975, h31(g)) * max(0.0, sin(time * 5.0 + h31(g + 3.0) * 40.0));
       vec3 col = cor * 0.95 + vec3(1.0) * (f * 0.55 + s * 1.2) + pow(fr, 3.0) * 0.6; float luz = 0.72 + 0.5 * dif;`,
+    faisca: `
+      float nn = vn3(p * 60.0 + time * 9.0), pi = step(0.35, fract(nn * 7.0 + time * 6.0)); vec3 col = mix(vec3(1.0, 0.55, 0.1), vec3(1.0, 0.97, 0.8), nn) * (0.75 + 0.6 * pi); float luz = 1.0;`,
+    fogos: `
+      vec3 col = mix(vec3(0.012, 0.02, 0.09), vec3(0.05, 0.04, 0.2), p.y * 3.0 + 0.4);
+      for (int i = 0; i < 6; i++) { float fi = float(i), ta = time * 0.55 + fi * 0.37, k = floor(ta), u = fract(ta); vec2 c = vec2(-0.35 + 1.05 * h31(vec3(k, fi, 1.0)), -0.02 + 0.2 * h31(vec3(k, fi, 7.0))), dq = p.zy - c; float r = length(dq), R = 0.1 * (1.0 - exp(-4.0 * u)), an = atan(dq.y, dq.x), raio = 0.5 + 0.5 * cos(an * 12.0);
+        vec3 cc = 0.55 + 0.45 * cos(6.2831 * (h31(vec3(k, fi, 3.0)) + vec3(0.0, 0.33, 0.67))); col += cc * (1.0 - u) * raio * smoothstep(0.03, 0.0, abs(r - R)) * 1.6 + cc * smoothstep(0.02, 0.0, r) * (1.0 - smoothstep(0.0, 0.2, u)) * 2.0; }
+      vec3 g = floor(p * 90.0); col += step(0.982, h31(g)) * (0.4 + 0.6 * sin(time * 4.0 + h31(g) * 60.0)) * 0.8; float luz = 0.85 + 0.3 * dif;`,
+    virada: `
+      vec3 col = mix(vec3(0.93, 0.62, 0.18), vec3(1.0, 0.93, 0.72), smoothstep(-0.05, 0.2, p.y + 0.05 * sin(p.z * 9.0 + time)));
+      for (int i = 0; i < 2; i++) { float e = 34.0 + float(i) * 22.0; vec3 q = vec3(p.x, p.y - time * (0.05 + 0.03 * float(i)), p.z) * e, c = floor(q); float h = h31(c + float(i) * 9.0), r = length(fract(q).yz - 0.5 - 0.22 * vec2(sin(h * 40.0), cos(h * 50.0))); col += step(0.6, h) * smoothstep(0.28, 0.1, r) * smoothstep(0.0, 0.16, r) * vec3(1.0, 0.95, 0.8) * 0.75; }
+      col += smoothstep(0.9, 1.0, sin((p.z + p.y * 0.4) * 7.0 - time * 2.4)) * 0.4; float luz = 0.7 + 0.5 * dif;`,
     som: `
       float c = floor(p.z * 48.0), alt = 0.25 + 0.75 * vn3(vec3(c * 3.1, floor(time * 7.0), 0.0)), u = fract(p.z * 48.0), v = (p.y - 0.01) / 0.055;
       float barra = step(0.18, u) * step(v, alt) * step(0.2, fract(v * 7.0)); vec3 col = vec3(0.03, 0.02, 0.05) + mix(vec3(0.0, 0.5, 0.08), vec3(0.9, 0.05, 0.12), v) * barra; float luz = 1.0;`,
@@ -373,7 +385,7 @@ function dourada(M, tipo) {
 const prontas = new Map();
 export function skinMesh(models, id) {
   let l = prontas.get(id);
-  if (!l) prontas.set(id, (l = FAZ[id](models)));
+  if (!l) prontas.set(id, (l = (FAZ[id] || FESTA_FAZ[id])(models)));
   const [a, ...r] = l.map(([g, m]) => { const o = new THREE.Mesh(g, m || propMaterial()); o.castShadow = true; return o; });
   if (r.length) a.add(...r);
   a.userData.type = SKINS_ARMA[id].arma;

@@ -1,6 +1,7 @@
 // Mais folhas do lobby: Passe da Resenha e missões, skins de arma, clãs e a tela do Pix.
 import { CACHORROS, LEVA } from './matilha.js';
-import { SKINS_ARMA, NIVEIS, XP_NIVEL, PREMIO_MISSAO, PREMIO_TODAS, nivelPasse, premioNivel, textoMissao, temporadaDe } from './passe.js';
+import { SKINS_ARMA, NIVEIS, XP_NIVEL, PREMIO_MISSAO, PREMIO_TODAS, nivelPasse, premioNivel, textoMissao, temporadaDe, armasDaLoja } from './passe.js';
+import { FESTA, PREVIA, nomeDa } from './temporada.js';
 import { WEAPONS } from './config.js';
 import { limpaNick, nivelDe, armasX1, X1 } from './regras.js';
 import { ARENAS } from './x4.js';
@@ -65,7 +66,7 @@ export function maisTelas(Telas, el, emblema) {
       const botao = tem ? el('button', { type: 'button', class: 'big', onclick: () => this.pegaArma(uso ? { a: 'tira', tipo: s.arma } : { a: 'usa', id: sel }) }, uso ? 'TIRAR' : 'USAR')
         : s.passe ? el('button', { type: 'button', class: 'big', onclick: () => { this.som(); this.abre('passe'); } }, 'VER O PASSE')
           : el('button', { type: 'button', class: 'big', disabled: falta > 0 || !!this.ocupado, onclick: () => this.pegaArma({ a: 'compra', id: sel }, true) }, falta > 0 ? `FALTAM ${num(falta)}` : `COMPRAR · ${num(s.preco)}`);
-      this.poe(this.lojaAbas('armas'), el('div', { id: 'armas', role: 'radiogroup', 'aria-label': 'Skins de arma' }, ...Object.keys(SKINS_ARMA).map(cartao)),
+      this.poe(this.lojaAbas('armas'), el('div', { id: 'armas', role: 'radiogroup', 'aria-label': 'Skins de arma' }, ...armasDaLoja(FESTA ? 99 : undefined).map(cartao)),
         el('div', { id: 'ficha' }, el('b', {}, s.nome), el('p', {}, `Aparece sempre que você pegar ${{ pistol: 'uma pistola', smg: 'uma submetralhadora', rifle: 'um fuzil', shotgun: 'uma escopeta', sniper: 'uma sniper' }[s.arma]}. Só muda o visual: o dano é o mesmo.`), el('div', {}, botao)));
     },
     async pegaArma(o, comprou) {
@@ -123,13 +124,13 @@ export function maisTelas(Telas, el, emblema) {
 
     // ---------- passe ----------
     passe() {
-      const c = this.l.conta, ex = c.ex, p = ex.passe, n = nivelPasse(p.xp), aba = (this.passeAba ||= 'passe'), dias = Math.max(0, Math.ceil((ex.fim - Date.now()) / 86400e3));
+      const c = this.l.conta, ex = c.ex, p = ex.passe, n = nivelPasse(p.xp), aba = (this.passeAba ||= 'passe'), dias = PREVIA ? 60 : Math.max(0, Math.ceil((ex.fim - Date.now()) / 86400e3));
       const topo = this.abas(aba, [['passe', 'Passe', () => { this.passeAba = 'passe'; this.passe(); }], ['mis', `Missões do dia (${ex.mis.l.filter((m) => m.p >= m.n).length}/3)`, () => { this.passeAba = 'mis'; this.passe(); }]]);
       if (aba === 'mis') return this.missoes(topo);
       const prontos = c.prontos(), resto = n >= NIVEIS ? 100 : p.xp % XP_NIVEL;
       const coluna = (i) => {
         const casa = (paga) => {
-          const x = premioNivel(i, paga);
+          const x = premioNivel(i, paga, PREVIA ? 2 : p.t || undefined);
           if (!x) return el('div', { class: 'casa nada' });
           const pego = i <= (paga ? p.p : p.g), pode = i <= n && !pego && (!paga || p.pago);
           return el('div', { class: `casa${pego ? ' pego' : pode ? ' pode' : ''}${paga && !p.pago ? ' tranca' : ''}${x.arma ? ' arma' : ''}` }, ...(x.arma ? [el('img', { src: this.l.icons[x.arma] || '', alt: '' }), el('small', {}, SKINS_ARMA[x.arma].nome)] : [el('b', {}, String(x.rp)), el('small', {}, 'R.P.')]));
@@ -139,7 +140,7 @@ export function maisTelas(Telas, el, emblema) {
       const trilho = el('div', { id: 'trilho' }, el('div', { class: 'niv rot' }, el('div', {}, 'GRÁTIS'), el('i'), el('div', {}, 'PAGO')), ...Array.from({ length: NIVEIS }, (_, i) => coluna(i + 1)));
       this.poe(topo,
         el('div', { id: 'passeTopo' }, el('div', { class: 'hex' }, el('b', {}, String(n)), el('small', {}, 'nível')),
-          el('div', {}, el('strong', {}, `Temporada ${p.t || temporadaDe()}`), el('div', { class: 'trilho', style: { '--tc': '#ffd23f' } }, el('i', { style: { width: Math.max(2, resto) + '%' } })), el('small', {}, n >= NIVEIS ? 'Passe completo!' : `${resto}/${XP_NIVEL} XP para o nível ${n + 1}`, ` · acaba em ${dias} ${dias === 1 ? 'dia' : 'dias'}`)),
+          el('div', {}, el('strong', {}, nomeDa(PREVIA ? 2 : p.t || temporadaDe())), el('div', { class: 'trilho', style: { '--tc': '#ffd23f' } }, el('i', { style: { width: Math.max(2, resto) + '%' } })), el('small', {}, n >= NIVEIS ? 'Passe completo!' : `${resto}/${XP_NIVEL} XP para o nível ${n + 1}`, ` · acaba em ${dias} ${dias === 1 ? 'dia' : 'dias'}`)),
           el('button', { type: 'button', class: 'big', disabled: !prontos.length || !!this.ocupado, onclick: () => this.pegaPremios() }, prontos.length ? `PEGAR (${prontos.length})` : 'NADA AINDA'),
           p.pago ? el('span', { class: 'temPasse' }, 'PASSE PAGO ATIVO') : ex.venda ? el('button', { type: 'button', class: 'big ouro', onclick: () => { this.som(); this.pix(); } }, ex.espera ? 'CONFERINDO PIX' : `PASSE PAGO ${reais(ex.venda.preco)}`) : null),
         trilho,

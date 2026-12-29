@@ -1,7 +1,8 @@
 // Contas, amigos, dupla, fila e prêmios. Uma única "mesa" para o site inteiro, com banco próprio.
 import { DurableObject } from 'cloudflare:workers';
 import { Extras } from './extras.js';
-import { pedidoX1, PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
+import { abriu, adianta } from '../public/src/temporada.js';
+import { DA_FESTA, PRE, pedidoX1, PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
 
 const DIA = 86400e3, ANO = 365 * DIA;
 const json = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
@@ -19,7 +20,7 @@ const LOGINS = {
 
 export class Hub extends Extras(DurableObject) {
   constructor(ctx, env) {
-    super(ctx, env);
+    super(ctx, env); adianta(env.SALTO);
     this.sql = ctx.storage.sql;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS jogadores (id TEXT PRIMARY KEY, nick TEXT NOT NULL, chave TEXT NOT NULL UNIQUE, senha TEXT, rp INTEGER DEFAULT 0, total INTEGER DEFAULT 0, pr INTEGER DEFAULT 0,
@@ -166,6 +167,7 @@ export class Hub extends Extras(DurableObject) {
   compra(j, skin) {
     const preco = PRECOS[skin], tem = JSON.parse(j.skins);
     if (preco == null) return { erro: 'Personagem desconhecido' };
+    if (DA_FESTA.includes(skin) && !tem.includes(skin) && !abriu()) return { erro: 'Chega na virada do ano!' };
     if (!tem.includes(skin)) {
       if (j.rp < preco) return { erro: `Faltam ${preco - j.rp} R.P.` };
       this.sql.exec('UPDATE jogadores SET rp = rp - ?, skins = ?, skin = ? WHERE id = ?', preco, JSON.stringify([...tem, skin]), skin, j.id);
@@ -493,7 +495,7 @@ export class Hub extends Extras(DurableObject) {
       return diz(`${n > 0 ? '+' : ''}${n.toLocaleString('pt-BR')} ${nome} para ${quem}`);
     }
     if (m.a === 'skin') {
-      const quais = m.skin === 'todas' ? TODOS : TODOS.includes(m.skin) ? [m.skin] : null;
+      const quais = m.skin === 'todas' ? (abriu() ? TODOS : PRE) : TODOS.includes(m.skin) ? [m.skin] : null;
       if (!quais) return;
       for (const j of gente()) { this.sql.exec('UPDATE jogadores SET skins = ? WHERE id = ?', JSON.stringify([...new Set([...JSON.parse(j.skins), ...quais])]), j.id); conta(j, quais.length > 1 ? 'Todos os personagens' : 'Personagem novo na sua conta'); }
       return diz(`Personagem entregue para ${quem}`);

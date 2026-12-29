@@ -23,6 +23,8 @@ export const SKINS = [
   { id: 'tomate', name: 'Tomate Math', tag: 'O cantor', ui: '#e0322a' },
   { id: 'pegueogato', name: 'Pegue o Gato', tag: 'O protetor dos gatos', ui: '#2f7fd6' },
   { id: 'choraxx', name: 'Não Choraxx', tag: 'O coração valente', ui: '#ff5d7a' },
+  { id: 'lia', name: 'Lia Sete Ondas', tag: 'A sorte de 2027', ui: '#e9b93a' },
+  { id: 'rojao', name: 'Zé Rojão', tag: 'O dono da virada', ui: '#7a4bff' },
 ];
 
 // ------------------------------------------------------------------ esqueleto
@@ -484,7 +486,7 @@ function buildFace(B, P) {
     B.add(shapeGeo(lid, proj, 0.0118, 0.0), '#2a1712', 'head');
     // sobrancelha grossa inclinada
     const bx = s * 0.097, by = 1.49 + (P.browLift || 0);
-    const brow = [
+    const brow = P.fina ? [[bx + s * 0.07, by + 0.006], [bx - s * 0.055, by - 0.006], [bx - s * 0.058, by + 0.012], [bx + s * 0.02, by + 0.034], [bx + s * 0.074, by + 0.02]] : [
       [bx + s * 0.074, by + 0.004], [bx - s * 0.066, by - 0.033],
       [bx - s * 0.072, by + 0.004], [bx + s * 0.078, by + 0.043],
     ];
@@ -937,6 +939,8 @@ const PALETTE = {
   tomate: { skin: '#d9966a', brow: '#201513', hair: '#1a1210' },
   pegueogato: { skin: '#9a5f3b', brow: '#140d0b', hair: '#17100e' },
   choraxx: { skin: '#cf2b38', brow: '#8e1724', hair: '#8e1724' },
+  lia: { skin: '#b8764a', brow: '#2a1710', hair: '#2e1a12', fina: 1 },
+  rojao: { skin: '#dd9c68', brow: '#1f1412', hair: '#1a1210' },
 };
 
 function outfitBreak(B, P, atlasRects) {
@@ -1328,6 +1332,97 @@ function outfitSapazana(B, P) {
 function hairSapazana(B, P) {
   headCap(B, [[0, 0.115], [1.1, 0.075], [1.6, 0.02], [2.3, -0.05], [Math.PI, -0.075]], 0.008, P.hair, 0.008);
 }
+// ------------------------------------------------------------------ Temporada 1 · Ano Novo
+const estrela5 = (cx, cy, R, r = R * 0.45, n = 5, g = 0) => Array.from({ length: n * 2 }, (_, i) => { const a = (i / (n * 2)) * Math.PI * 2 + Math.PI / 2 + g, q = i % 2 ? r : R; return [cx + Math.cos(a) * q, cy + Math.sin(a) * q]; });
+function outfitLia(B, P, proj) {
+  const branco = '#fffaf0', ouro = '#f2bd3c', sombra = '#efe3cf';
+  // corpo do vestido, sem manga, com alças
+  const L = loft('y', [[0.69, 0, 0, 0.19, 0.132, 2.5], [0.76, 0, 0, 0.172, 0.12, 2.4], [0.86, 0, 0, 0.176, 0.122, 2.4], [0.97, 0, 0.004, 0.197, 0.142, 2.4], [1.04, 0, 0.004, 0.2, 0.14, 2.4], [1.075, 0, 0, 0.192, 0.128, 2.4]]);
+  const g = loftGeo(L, B.seg(40), B.seg(20)); B.add(g, branco, W.torso);
+  const pele = loft('y', [[1.03, 0, 0, 0.185, 0.122, 2.4], [1.1, 0, 0, 0.178, 0.112, 2.3], [1.15, 0, 0, 0.142, 0.096, 2.2], [1.19, 0, 0, 0.078, 0.072, 2]]); B.add(loftGeo(pele, B.seg(32), B.seg(10)), P.skin, 'chest');
+  for (const s of [-1, 1]) { // ombro e alça
+    const S = s < 0 ? 'R' : 'L';
+    B.add(ellipsoidGeo(V(s * 0.185, 1.112, 0), 0.075, 0.064, 0.07, { nu: 18, nv: 12 }), P.skin, W.arm(S));
+    const br = loft('x', [[0.17, 1.115, 0, 0.056, 0.06], [0.28, 1.122, 0, 0.055, 0.056], [0.37, 1.125, 0, 0.05, 0.051], [0.44, 1.123, 0, 0.045, 0.046], [0.5, 1.124, 0, 0.047, 0.048], [0.6, 1.125, 0, 0.037, 0.041], [0.652, 1.125, 0, 0.033, 0.039]], { sign: s }); B.add(loftGeo(br, B.seg(20), B.seg(18)), P.skin, W.arm(S));
+    B.add(tubeGeo([V(s * 0.1, 1.05, 0.137), V(s * 0.112, 1.13, 0.1), V(s * 0.115, 1.165, 0.0), V(s * 0.112, 1.13, -0.095), V(s * 0.1, 1.05, -0.132)], 0.013, { seg: 20, radial: 6, flat: 0.6 }), branco, 'chest');
+    for (const x of [0.6, 0.622]) B.add(tubeGeo(Array.from({ length: 10 }, (_, i) => V(s * x, 1.125 + Math.cos(i / 10 * 6.283) * 0.043, Math.sin(i / 10 * 6.283) * 0.046)), 0.0065, { seg: 20, radial: 6, closed: true }), ouro, 'fore' + S);
+    B.add(ellipsoidGeo(V(s * 0.246, 1.312, 0.012), 0.012, 0.022, 0.012, { nu: 8, nv: 6 }), ouro, 'head'); B.add(ellipsoidGeo(V(s * 0.247, 1.282, 0.012), 0.017, 0.017, 0.008, { nu: 10, nv: 6 }), ouro, 'head');
+  }
+  // saia rodada: acompanha um pouco as coxas
+  const saiaW = (p) => { const t = smooth(0.7 - p.y, 0, 0.3) * 0.62, S = smooth(p.x, -0.09, 0.09); return [['hips', 1 - t], ['thighL', t * S], ['thighR', t * (1 - S)]]; };
+  const saia = (dy, k) => loft('y', [[0.7 + dy, 0, 0, 0.19 * k, 0.134 * k, 2.4], [0.63 + dy, 0, 0, 0.225 * k, 0.17 * k, 2.2], [0.53 + dy, 0, 0, 0.272 * k, 0.216 * k, 2.1], [0.445 + dy, 0, 0, 0.312 * k, 0.255 * k, 2]], { wrinkle: (u, t) => 1 + 0.045 * Math.sin(u * Math.PI * 2 * 11) * smooth(0.66 - (0.7 - t * 0.255), -0.05, 0.2) });
+  const s1 = saia(0, 1), s2 = saia(0.055, 0.97); B.add(loftGeo(s1, B.seg(66), B.seg(12)), sombra, saiaW); B.add(loftGeo(s2, B.seg(66), B.seg(10), { off: 0.012 }), branco, saiaW);
+  for (const [l, y] of [[s1, 0.45], [s2, 0.505]]) { const r = []; for (let i = 0; i < 44; i++) r.push(l.at(i / 44, y, 0.004)); B.add(tubeGeo(r, 0.0085, { seg: 88, radial: 5, closed: true }), ouro, saiaW); }
+  const cinto = []; for (let i = 0; i < 24; i++) cinto.push(L.at(i / 24, 0.735, 0.006)); B.add(tubeGeo(cinto, 0.02, { seg: 44, radial: 7, closed: true, flat: 0.5 }), ouro, W.torso);
+  const pt = makeProjector(g); B.add(shapeGeo(estrela5(0, 0.735, 0.04), pt, 0.034, 0.01), '#fff2b8', W.torso);
+  if (B.q > 0.6) for (let i = 0; i < 26; i++) { const y = 0.79 + ((i * 0.618) % 1) * 0.24, a = i * 2.4, p = L.at((a / 6.283) % 1, y, 0.002); B.add(ellipsoidGeo(p, 0.0065, 0.0065, 0.0065, { nu: 6, nv: 4 }), ouro, W.torso); }
+  B.add(tubeGeo([[-0.075, 1.17], [-0.045, 1.1], [0, 1.07], [0.045, 1.1], [0.075, 1.17]].map(([x, y]) => V(x, y, 0.1 + (1.17 - y) * 0.34)), 0.0055, { seg: 22, radial: 5 }), ouro, 'chest'); B.add(ellipsoidGeo(V(0, 1.056, 0.143), 0.015, 0.018, 0.009, { nu: 10, nv: 8 }), '#37d6ff', 'chest');
+  // pernas e tênis
+  pelvis(B, 0.17, 0.12, branco);
+  pants(B, [[0.105, 0.19, 0, 0.047, 0.052], [0.18, 0.18, 0, 0.055, 0.064], [0.27, 0.165, 0, 0.055, 0.062], [0.36, 0.15, 0, 0.06, 0.068], [0.47, 0.13, 0, 0.074, 0.084], [0.62, 0.095, 0, 0.085, 0.1]], P.skin);
+  shoes(B, { sole: '#f2bd3c', upper: '#fffaf0', lace: '#f2bd3c' });
+  // boca e cílios
+  B.add(tubeGeo([[-0.04, 1.317], [-0.014, 1.327], [0, 1.3245], [0.014, 1.327], [0.04, 1.319]].map(([x, y]) => proj(x, y, 0.005)), (v) => 0.0045 + 0.0045 * Math.sin(v * Math.PI), { seg: 16, radial: 6 }), '#c43a55', 'head'); B.add(tubeGeo([[-0.032, 1.313], [0, 1.306], [0.034, 1.314]].map(([x, y]) => proj(x, y, 0.004)), (v) => 0.003 + 0.0055 * Math.sin(v * Math.PI), { seg: 12, radial: 6 }), '#d64a66', 'head');
+  for (const s of [-1, 1]) for (const [x, y, dx, dy] of [[0.166, 1.42, 0.02, 0.012], [0.16, 1.438, 0.017, 0.02]]) B.add(tubeGeo([proj(s * x, y, 0.01), proj(s * (x + dx * 0.6), y + dy * 0.5, 0.018), proj(s * (x + dx), y + dy, 0.024)], (t) => 0.0045 * (1 - t) + 0.001, { seg: 5, radial: 5 }), '#1c100d', 'head');
+}
+function hairLia(B, P) {
+  headCap(B, [[0, 0.125], [0.8, 0.12], [1.25, 0.05], [1.7, -0.08], [2.3, -0.16], [Math.PI, -0.18]], 0.018, P.hair, 0.026);
+  const solto = (p) => { const t = smooth(1.27 - p.y, 0, 0.2) * 0.75; return [['head', 1 - t], ['chest', t]]; }, claro = col('#8a5526'), base = hairShades(P.hair, 0.35), n = B.q < 0.6 ? 15 : 26;
+  for (let i = 0; i < n; i++) { // mechas compridas e onduladas, do lado e atrás
+    const a = lerp(-2.42, 2.42, i / (n - 1)), s = Math.sin(Math.PI + a), c = Math.cos(Math.PI + a), f = 1 + 0.05 * Math.sin(i * 5.1), cor = base[i % 3].clone(), fim = 1.0 + 0.06 * Math.sin(i * 2.3) + 0.09 * Math.abs(a) / 2.4;
+    const pts = []; for (let k = 0; k <= 6; k++) { const t = k / 6, y = lerp(1.6, fim, t), r = k === 0 ? 0.17 : lerp(0.246, 0.205, t) * f, w = Math.sin(t * 9 + i * 1.3) * 0.016 * t; pts.push(V(s * r + c * w, y, c * (r * 0.94) - s * w - 0.004)); }
+    B.add(tubeGeo(pts, (t) => 0.038 * Math.sin(Math.PI * (0.2 + 0.74 * t)) + 0.004, { seg: 14, radial: 7, caps: false, flat: 0.62 }), (p) => cor.clone().lerp(claro, smooth(1.3 - p.y, 0, 0.32) * 0.75), solto);
+  }
+  for (const s of [-1, 1]) B.add(tubeGeo([V(0, 1.695, 0.1), V(s * 0.1, 1.66, 0.185), V(s * 0.19, 1.57, 0.17), V(s * 0.236, 1.46, 0.1), V(s * 0.244, 1.36, 0.06)], (t) => 0.034 * Math.sin(Math.PI * (0.22 + 0.7 * t)) + 0.004, { seg: 14, radial: 7, flat: 0.6 }), base[1].getStyle(), 'head');
+  // coroa de flores brancas
+  for (let i = 0; i < 13; i++) {
+    const a = lerp(-1.75, 1.75, i / 12), p = V(Math.sin(a) * 0.247, 1.6 + 0.035 * Math.cos(a), Math.cos(a) * 0.226), R = i % 2 ? 0.024 : 0.032, u = V(Math.cos(a), 0, -Math.sin(a)), o = V(Math.sin(a), 0.35, Math.cos(a)).normalize();
+    for (let k = 0; k < 5; k++) { const h = (k / 5) * 6.283 + i; B.add(ellipsoidGeo(p.clone().addScaledVector(u, Math.cos(h) * R * 0.72).add(V(0, Math.sin(h) * R * 0.72, 0)).addScaledVector(o, 0.012), R * 0.52, R * 0.52, R * 0.42, { nu: 8, nv: 6 }), i % 3 === 1 ? '#ffe9f1' : '#ffffff', 'head'); }
+    B.add(ellipsoidGeo(p.clone().addScaledVector(o, 0.024), R * 0.36, R * 0.36, R * 0.36, { nu: 8, nv: 6 }), '#ffc93c', 'head');
+    if (i % 2) B.add(ellipsoidGeo(p.clone().addScaledVector(u, 0.03).add(V(0, -0.018, 0)), 0.02, 0.009, 0.01, { nu: 8, nv: 5 }), '#4c9a4a', 'head');
+  }
+}
+function outfitRojao(B, P, proj) {
+  const camisa = '#fffdf6', ouro = '#f2bd3c';
+  const t = tshirt(B, camisa); shortSleeves(B, camisa); bareArms(B, P, 0.3);
+  const pt = makeProjector(t.geo);
+  // camisa aberta no peito, gola e corrente
+  B.add(shapeGeo([[-0.062, 1.172], [0, 0.985], [0.062, 1.172], [0.03, 1.185], [-0.03, 1.185]], pt, 0.0045, -0.004), P.skin, 'chest');
+  for (const s of [-1, 1]) B.add(shapeGeo([[s * 0.052, 1.185], [s * 0.118, 1.16], [s * 0.09, 1.085], [s * 0.028, 1.07]], pt, 0.017, 0.002), '#efe6d3', 'chest');
+  B.add(tubeGeo([[-0.06, 1.165], [-0.032, 1.085], [0, 1.05], [0.032, 1.085], [0.06, 1.165]].map(([x, y]) => pt(x, y, 0.014)), 0.0085, { seg: 26, radial: 6 }), ouro, 'chest'); B.add(shapeGeo(estrela5(0, 1.035, 0.024), pt, 0.024, 0.006), ouro, 'chest');
+  for (const y of [0.94, 0.87, 0.8]) B.add(ellipsoidGeo(pt(0, y, 0.004), 0.009, 0.009, 0.005, { nu: 8, nv: 6 }), ouro, W.torso);
+  // estampa: estouros coloridos
+  [['#ff3d73', -0.115, 0.9, 0.05], ['#37a9ff', 0.12, 0.83, 0.042], ['#f2bd3c', 0.125, 0.99, 0.036], ['#7a4bff', -0.12, 0.78, 0.036]].forEach(([c, x, y, r]) => { for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283; B.add(tubeGeo([pt(x + Math.cos(a) * r * 0.35, y + Math.sin(a) * r * 0.35, 0.003), pt(x + Math.cos(a) * r, y + Math.sin(a) * r, 0.003)], 0.0042, { seg: 3, radial: 5 }), c, W.torso); } });
+  // três rojões nas costas
+  [['#ff3d73', -0.085, 0.24], ['#ffd23f', 0, 0], ['#37a9ff', 0.085, -0.24]].forEach(([c, x, inc]) => {
+    const dir = V(Math.sin(-inc) * 0.9, 1, -0.05).normalize(), at = (h) => V(x, 0.86, -0.185).addScaledVector(dir, h);
+    B.add(tubeGeo([at(-0.2), at(0.02)], 0.0065, { seg: 3, radial: 6 }), '#b98a54', 'chest');
+    for (let k = 0; k < 6; k++) B.add(tubeGeo([at(k * 0.055), at(k * 0.055 + 0.056)], 0.04, { seg: 3, radial: 14, caps: k === 0 || k === 5 }), k % 2 ? '#fffdf6' : c, 'chest');
+    B.add(tubeGeo([at(0.33), at(0.36), at(0.45)], (v) => 0.052 * (1 - v) + 0.002, { seg: 6, radial: 14 }), c, 'chest');
+  });
+  for (const y of [0.92, 1.05]) B.add(tubeGeo([V(-0.15, y, -0.14), V(-0.1, y, -0.225), V(0, y, -0.238), V(0.1, y, -0.225), V(0.15, y, -0.14)], 0.013, { seg: 20, radial: 6, flat: 0.6 }), '#3a2352', 'chest');
+  for (const s of [-1, 1]) B.add(tubeGeo([V(s * 0.1, 0.8, 0.14), V(s * 0.135, 1.0, 0.147), V(s * 0.14, 1.15, 0.08), V(s * 0.14, 1.165, -0.03), V(s * 0.12, 1.05, -0.17)], 0.018, { seg: 24, radial: 7, flat: 0.45 }), '#3a2352', 'chest');
+  // bermuda branca com faixa dourada e chinelo
+  pelvis(B, 0.19, 0.133, '#f3ead6');
+  const calca = pants(B, [[0.37, 0.142, 0, 0.099, 0.108], [0.5, 0.118, 0, 0.1, 0.11], [0.6, 0.097, 0, 0.102, 0.118], [0.7, 0.083, 0, 0.101, 0.122]], '#f3ead6');
+  for (const S of ['L', 'R']) { const r = []; for (let i = 0; i < 22; i++) r.push(calca[S].at(i / 22, 0.385, 0.003)); B.add(tubeGeo(r, 0.009, { seg: 40, radial: 5, closed: true }), ouro, W.leg(S)); }
+  pants(B, [[0.108, 0.19, 0, 0.05, 0.055], [0.18, 0.18, 0, 0.058, 0.068], [0.27, 0.165, 0, 0.056, 0.063], [0.34, 0.152, 0, 0.062, 0.07], [0.41, 0.142, 0, 0.066, 0.074]], P.skin);
+  shoes(B, { sole: '#7a4bff', upper: '#fffdf6', lace: '#f2bd3c' });
+  cavanhaque(B, proj, '#1a1210');
+  // óculos 2027
+  const T = (l, c = '#ffc93c') => B.add(tubeGeo(l.map(([x, y]) => proj(x, y, 0.03)), 0.0115, { seg: 16, radial: 7 }), c, 'head'), y0 = 1.352, h = 0.115, D2 = (x) => T([[x - 0.036, y0 + h * 0.72], [x - 0.02, y0 + h * 0.98], [x + 0.02, y0 + h * 0.98], [x + 0.036, y0 + h * 0.7], [x + 0.012, y0 + h * 0.38], [x - 0.036, y0], [x + 0.038, y0]], '#ff3d73');
+  D2(-0.158); D2(0.05); T([[-0.055 + 0.036, y0 + h / 2], [-0.055 + 0.026, y0 + h * 0.95], [-0.055 - 0.026, y0 + h * 0.95], [-0.055 - 0.037, y0 + h / 2], [-0.055 - 0.026, y0 + 0.004], [-0.055 + 0.026, y0 + 0.004], [-0.055 + 0.036, y0 + h / 2]]); T([[0.118, y0 + h * 0.98], [0.19, y0 + h * 0.98], [0.165, y0 + h * 0.5], [0.142, y0]]);
+  for (const s of [-1, 1]) B.add(tubeGeo([proj(s * 0.19, 1.45, 0.024), V(s * 0.25, 1.43, 0.07), V(s * 0.247, 1.41, -0.03)], 0.008, { seg: 10, radial: 6 }), '#ffc93c', 'head');
+}
+function hairRojao(B, P) {
+  headCap(B, [[0, 0.115], [0.9, 0.1], [1.35, 0.0], [2.0, -0.09], [Math.PI, -0.1]], 0.012, P.hair, 0.01);
+  // cartola branca com fita e estrela
+  const aba = loft('y', [[1.6, 0, -0.012, 0.335, 0.318], [1.614, 0, -0.012, 0.342, 0.325], [1.628, 0, -0.012, 0.332, 0.315]]), copa = loft('y', [[1.6, 0, -0.012, 0.23, 0.216], [1.74, 0, -0.012, 0.224, 0.211], [1.87, 0, -0.012, 0.246, 0.232], [1.885, 0, -0.012, 0.24, 0.226]]), fita = loft('y', [[1.628, 0, -0.012, 0.237, 0.223], [1.7, 0, -0.012, 0.234, 0.22]]);
+  B.add(loftGeo(aba, B.seg(40), 5), '#fffdf6', 'head'); B.add(capGeo(aba, 1.6, V(0, -1, 0)), '#e6dcc8', 'head'); B.add(capGeo(aba, 1.627, V(0, 1, 0)), '#fffdf6', 'head');
+  const cg = loftGeo(copa, B.seg(40), B.seg(10)); B.add(cg, '#fffdf6', 'head'); B.add(capGeo(copa, 1.884, V(0, 1, 0)), '#efe6d3', 'head'); B.add(loftGeo(fita, B.seg(40), 3), '#7a4bff', 'head');
+  const pc = makeProjector(cg); B.add(shapeGeo(estrela5(0, 1.69, 0.052), pc, 0.024, 0.004), '#ffc93c', 'head');
+  for (let i = 0; i < 9; i++) { const a = i * 2.4; B.add(ellipsoidGeo(V(Math.sin(a) * 0.236, 1.76 + (i % 4) * 0.026, -0.012 + Math.cos(a) * 0.222), 0.009, 0.009, 0.009, { nu: 6, nv: 5 }), ['#ff3d73', '#37a9ff', '#ffc93c'][i % 3], 'head'); }
+}
 function outfitTomate(B, P) {
   const black = '#17161b';
   tshirt(B, black);
@@ -1545,6 +1640,8 @@ export function buildSkin(id, images, q = 1) {
   else if (id === 'pegueogato') { outfitPegue(B, P, atlas.rects); cavanhaque(B, face.proj, '#1b110e'); hairPegue(B, P); }
   else if (id === 'sapazana') { outfitSapazana(B, P); hairSapazana(B, P); }
   else if (id === 'tomate') outfitTomate(B, P);
+  else if (id === 'lia') { outfitLia(B, P, face.proj); hairLia(B, P); }
+  else if (id === 'rojao') { outfitRojao(B, P, face.proj); hairRojao(B, P); }
   else if (id === 'otto') { outfitOtto(B, P, atlas.rects); beard(B, P, face.proj, '#5a3a24', 0.005); hairOtto(B, P); }
   else { outfitEnaldinho(B, P, atlas.rects); hairEnaldinho(B, P); }
   const geo = B.merge();

@@ -3,6 +3,8 @@
 import { el } from './telas.js';
 import { toque } from './hud.js';
 import { SKINS } from './characters.js';
+import { abriu, PREVIA } from './temporada.js';
+import { previa } from './virada.js';
 import { ARMAS, BRANCAS, CURAS, MIMOS, PODERES, EVENTOS, PRECOS, nivelDe, RANQUES } from './regras.js';
 import { WEAPONS, ITEMS, RARITY } from './config.js';
 import { SKINS_ARMA } from './passe.js';
@@ -132,7 +134,8 @@ export class Adm {
       el('h5', {}, 'Armas'), rar, armas, el('h5', {}, 'Curas e reforços'), curas, mimos,
       el('h5', {}, 'Poderes nesta partida'), poderes, el('h5', {}, 'Na conta'), conta, el('h5', {}, 'Dar personagem'), skins,
       ...(um ? [el('h5', {}, 'Cuidar da resenha'), el('div', { class: 'admBts' }, this.certeza('Tirar da partida', () => this.pede({ a: 'tira', id })), ...(p.ban ? [this.bt('Desbanir', () => this.pede({ a: 'ban', id, h: 0, busca: this.busca }), 'sim')] : [this.certeza('Banir 1 hora', () => this.pede({ a: 'ban', id, h: 1, busca: this.busca })), this.certeza('Banir 1 dia', () => this.pede({ a: 'ban', id, h: 24, busca: this.busca })), this.certeza('Banir para sempre', () => this.pede({ a: 'ban', id, h: 24 * 365 * 20, busca: this.busca }))]), this.certeza('Trocar nick feio', () => this.pede({ a: 'nick', id, busca: this.busca })), this.certeza('Apagar o clã dela', () => this.pede({ a: 'apagacla', id })))] : []),
-      ...(id !== 'todos' ? [el('h5', {}, 'Passe da Resenha'), el('div', { class: 'admBts' }, this.bt('Liberar passe pago', () => this.pede({ a: 'darpasse', id, on: 1 }), 'ouro'), this.certeza('Tirar passe pago', () => this.pede({ a: 'darpasse', id, on: 0 })))] : []));
+      ...(id !== 'todos' ? [el('h5', {}, 'Passe da Resenha'), el('div', { class: 'admBts' }, this.bt('Liberar passe pago', () => this.pede({ a: 'darpasse', id, on: 1 }), 'ouro'), this.certeza('Tirar passe pago', () => this.pede({ a: 'darpasse', id, on: 0 })))] : []),
+      ...(abriu() ? [] : [el('h5', {}, 'Temporada 1: Ano Novo'), el('p', { class: 'nota' }, 'Abre sozinha para todo mundo no dia 1º de janeiro, à meia-noite. Na prévia, só você vê, neste aparelho, e joga contra bots.'), el('div', { class: 'admBts' }, this.bt(PREVIA ? 'Sair da prévia' : 'Ver a prévia de 2027', () => previa(!PREVIA), 'ouro'))]));
     return [gente, dir];
   }
 

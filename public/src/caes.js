@@ -1,4 +1,6 @@
 // Os cachorros da resenha: corpo e cabeça esculpidos numa superfície só (sem emenda de bolinhas), pelagem pintada ponto a ponto e tufos de pelo.
+import { FESTA } from './temporada.js';
+import { chapeu } from './enfeites.js';
 import * as THREE from 'three';
 
 const clamp = THREE.MathUtils.clamp, mix = THREE.MathUtils.lerp, liso = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -263,6 +265,7 @@ export function fazCao(id, { leve = !!window.__gfx?.lite } = {}) {
   }
   let pai = corpo; q.elos.forEach((e, i) => { const r = new THREE.Group(); r.position.set(0, i ? q.tl * 0.96 : q.y0 + 0.055, i ? 0 : q.zt - 0.105); r.add(mm(e)); pai.add(r); rabo.push(r); pai = r; });
   enfeita(D, corpo, cab, q);
+  if (FESTA) { const c = chapeu(0.15); c.position.set(0.012, 0.074 * D.cran, -0.008); c.rotation.set(-0.12, 0, -0.16); cab.add(c); }
   g.scale.setScalar(D.esc * 1.12);
   g.userData = { corpo, cab, queixo, pernas, rabo, orelhas, tipo: D.rabo[0], pende: D.pende, id, abana: Math.random() * 9 };
   g.traverse((o) => { if (o.isMesh) o.castShadow = false; });

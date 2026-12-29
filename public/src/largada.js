@@ -1,6 +1,7 @@
 // Ilha da Largada: antes da partida todo mundo se encontra aqui, compra armas e comida com R.P. e espera o dirigível.
 import * as THREE from 'three';
 import { LARGADA } from './layout.js';
+import { FESTA } from './temporada.js';
 import { WEAPONS, RARITY, ITEMS, AMMO } from './config.js';
 import { ILHA, SUPRIMENTOS, precoItem, precoArma, sorteio, ARMAS, BRANCAS } from './regras.js';
 import { weaponMesh, itemGeometry } from './weapons.js';
@@ -221,7 +222,7 @@ export class Largada {
     for (const b of g.bots) { b.path = b.goal = b.target = null; b.state = 'drop'; b.passeio = undefined; }
     const S = g.deploy; S.ship.position.copy(S.start); S.ship.rotation.y = Math.atan2(S.dir.x, S.dir.z);
     S.begin(); g.ctl.yaw = Math.atan2(S.dir.x, S.dir.z) + 0.8; g.ctl.pitch = -0.15; g.ctl.follow = null; g.noises.length = 0; g.input.reset(); if (!g.input.touch) g.input.lock();
-    g.hud.banner('TODOS A BORDO!', 'Escolha onde pular', '#ffd23f', 2.6); g.audio.horn();
+    g.hud.banner(FESTA ? 'FELIZ 2027!' : 'TODOS A BORDO!', FESTA ? 'Todos a bordo: escolha onde pular' : 'Escolha onde pular', '#ffd23f', 2.6); g.audio.horn();
     this.limpa();
   }
   limpa() {

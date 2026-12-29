@@ -354,6 +354,15 @@ export class GameAudio {
     const out = this.chain(0, 0.32);
     [659, 880, 1319].forEach((f, i) => this.tone(out, { t: i * 0.07, dur: 0.22, f0: f, type: 'triangle', vol: 0.8 }));
   }
+  // estouro de fogos: o som chega depois da luz, abafado de longe
+  fogo(q, cam, vol = 1, sobe = false) {
+    const d = Math.hypot(q.x - cam.x, (q.y || 0) - cam.y, q.z - cam.z); if (d > 230 || !this.ready('fogo', sobe ? 0.25 : 0.09)) return;
+    const a = this.place(q, 260) || { g: 0.1, p: 0 }, g = vol * 0.34 * Math.max(0.05, 1 - d / 240) ** 1.4, o = this.chain(a.p, g), t = Math.min(0.55, d / 340);
+    if (sobe) { this.tone(o, { t, dur: 0.75, f0: 620, f1: 1750, type: 'sine', vol: 0.4, attack: 0.05 }); return; }
+    this.tone(o, { t, dur: 0.5, f0: 105, f1: 34, type: 'sine', vol: 1.3 }); this.burst(o, { t, dur: 0.32, type: 'lowpass', f0: 1500, f1: 160, vol: 1 });
+    if (d < 130) for (let i = 0; i < 5; i++) this.burst(o, { t: t + 0.25 + i * 0.07 + Math.random() * 0.05, dur: 0.03, type: 'highpass', f0: 3600, vol: 0.32 });
+  }
+  mare(pos, own, n) { const o = this.fx(pos, own, 0.42, 40); if (!o) return; this.burst(o, { dur: 0.62, type: 'bandpass', f0: 420, f1: 1500 + n * 90, q: 0.7, vol: 1, attack: 0.16 }); this.tone(o, { t: 0.05, dur: 0.35, f0: [523, 587, 659, 784, 880, 988, 1319][n - 1] || 523, type: 'sine', vol: 0.4, attack: 0.02 }); }
   // CAPA!: panelada na cabeça
   capa() {
     if (!this.ready()) return;

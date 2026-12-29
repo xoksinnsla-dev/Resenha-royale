@@ -2,7 +2,8 @@
 import { SKINS } from './characters.js';
 import { POWERS } from './powers.js';
 import { maisTelas, brasao } from './telas2.js';
-import { PRECOS, HABILIDADES, RANQUES, TIMES, nivelDe, limpaNick, RP } from './regras.js';
+import { PRECOS, HABILIDADES, RANQUES, TIMES, nivelDe, limpaNick, RP, DA_FESTA } from './regras.js';
+import { FESTA, abriu } from './temporada.js';
 
 const $ = (id) => document.getElementById(id);
 export const el = (tag, props = {}, ...kids) => {
@@ -78,7 +79,7 @@ export class Telas {
     if (this.lojaAba === 'armas') return this.armas();
     if (this.lojaAba === 'caes') return this.caes();
     const l = this.l, c = l.conta, p = c.perfil, sel = l.shown;
-    const grade = el('div', { id: 'skins', role: 'radiogroup', 'aria-label': 'Personagens' }, ...Object.keys(PRECOS).map((id) => {
+    const grade = el('div', { id: 'skins', role: 'radiogroup', 'aria-label': 'Personagens' }, ...Object.keys(PRECOS).filter((id) => FESTA || abriu() || !DA_FESTA.includes(id)).map((id) => {
       const s = SKINS.find((k) => k.id === id), tem = c.tem(id), uso = p.skin === id;
       return el('button', { type: 'button', class: 'card' + (tem ? '' : ' fechado') + (uso ? ' uso' : ''), role: 'radio', 'aria-checked': String(id === sel), 'data-skin': id, style: { '--c': s.ui, '--r': tem ? '#3fe08f' : RARO(PRECOS[id]) }, onclick: () => { l.view(id, true); this.loja(); } },
         el('img', { src: l.portraits[id], alt: '' }), el('span', {}, s.name), el('em', {}, tem ? 'SEU' : num(PRECOS[id]) + ' R.P.'));

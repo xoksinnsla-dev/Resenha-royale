@@ -1,4 +1,6 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
+import { PREVIA, abriu } from './temporada.js';
+
 export const VERSAO = 16;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
@@ -13,8 +15,10 @@ export const timeOk = (n) => Math.max(1, Math.min(4, Number(n) | 0 || 1));
 export const PRECOS = {
   enaldinho: 0, yuri22: 100, sapazana: 200, juliano: 300, otto: 400, break: 500,
   oliver: 650, choraxx: 800, pegueogato: 900, principe: 1000, tomate: 1400, elgato: 1800,
+  lia: 1300, rojao: 1600,
 };
-export const TODOS = Object.keys(PRECOS);
+export const DA_FESTA = ['lia', 'rojao']; // só depois da virada
+export const TODOS = Object.keys(PRECOS), PRE = TODOS.filter((x) => !DA_FESTA.includes(x));
 export const INICIAL = 'enaldinho';
 
 export const HABILIDADES = {
@@ -29,6 +33,8 @@ export const HABILIDADES = {
   choraxx: 'Chinelo teleguiado: persegue o inimigo, faz curva e volta pro pé.',
   principe: 'Fica invisível 5 segundos e depois dá uma caneta que tira 40% da vida.',
   tomate: 'Canta, e todo mundo por perto fica de joelhos até a música acabar.',
+  lia: 'Pula sete ondas: cada uma empurra os inimigos e cura o seu time.',
+  rojao: 'Solta cinco rojões que sobem e caem estourando onde você mirou.',
   elgato: 'Veste a armadura do Claude: voa, solta laser e segura 40% do dano.',
 };
 
@@ -150,12 +156,12 @@ export const cabem = (grupos, tam, modo) => juntaTimes(grupos, tam, modo).length
 export function montaElenco(grupos, { modo, total = vagasDe(modo), tam = 1, seed = 1 } = {}) {
   const R = sorteio(seed ^ 0x5e5e), nomes = NOMES_BOTS.slice();
   for (let i = nomes.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [nomes[i], nomes[j]] = [nomes[j], nomes[i]]; }
-  const usados = new Set(grupos.flat().map((g) => g.n));
+  const usados = new Set(grupos.flat().map((g) => g.n)), gente = PREVIA || abriu() ? TODOS : PRE;
   let k = 0;
   const bot = (t) => {
     let n = nomes[k++ % nomes.length];
     if (usados.has(n)) n = nomes[k++ % nomes.length];
-    return { n, s: TODOS[(R() * TODOS.length) | 0], h: 0, t, p: 0, a: R() < 0.4 ? [SKINS_BOT[(R() * SKINS_BOT.length) | 0]] : [] };
+    return { n, s: gente[(R() * gente.length) | 0], h: 0, t, p: 0, a: R() < 0.4 ? [SKINS_BOT[(R() * SKINS_BOT.length) | 0]] : [] };
   };
   const times = juntaTimes(grupos, tam, modo);
   const lista = [];
