@@ -15,6 +15,8 @@ export const POIS = [
   { id: 'parque', name: 'Parque da Resenha', x: -5, z: 125, r: 44, h: 6.4 },
   { id: 'torre', name: 'Morro da Torre', x: -158, z: -172, r: 40, h: null },
 ];
+// ilha onde todo mundo espera a partida começar, no canto do mar
+export const LARGADA = { x: -272, z: 272, r: 36, h: 2.4 };
 export const POI = Object.fromEntries(POIS.map((p) => [p.id, p]));
 
 export const ROADS = [

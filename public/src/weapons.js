@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Batch, propMaterial } from './assets.js';
 import { AMMO, RARITY, WEAPONS } from './config.js';
+import { brancaMesh } from './brancas.js';
 
 const glowMats = [];
 function weaponMaterial(rarity) {
@@ -22,6 +23,7 @@ export function weaponMeta(models, type) {
 }
 
 export function weaponMesh(models, type, rarity = 0) {
+  if (WEAPONS[type].melee) return brancaMesh(type, rarity);
   const mesh = new THREE.Mesh(models.geometry(type), weaponMaterial(rarity));
   mesh.castShadow = true;
   mesh.userData.type = type;

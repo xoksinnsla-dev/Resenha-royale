@@ -1,6 +1,6 @@
 // Eventos ao vivo do ADM (Admin Abuse), presentes e poderes: o que muda na partida enquanto estão valendo.
 import * as THREE from 'three';
-import { EVENTOS, ARMAS, CURAS, PODERES, MIMOS } from './regras.js';
+import { EVENTOS, ARMAS, BRANCAS, CURAS, PODERES, MIMOS } from './regras.js';
 import { WEAPONS, AMMO, ITEMS, RARITY } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,14 +80,14 @@ export class Eventos {
       this.aviso(`${this.nome(x)}: chega na sua próxima partida`, '#62f08a', 'PRESENTE DO ADM', 4);
       return;
     }
-    this.aplica(p, x);
+    this.aplica(p, x); if (g.largada?.ativa) g.presentes.push(x);
     this.aviso(this.nome(x), '#62f08a', 'PRESENTE DO ADM', 3);
     this.audio.pickup();
     g.effects.sparkle(p.pos, '#ffd23f');
   }
   nome(x) { return x.k === 'arma' ? `${WEAPONS[x.t].name} ${RARITY[x.r].name.toLowerCase()}` : x.k === 'cura' ? ITEMS[x.t].name : MIMOS[x.k] || 'Surpresa'; }
   aplica(p, x) {
-    const g = this.game, arma = (t, r) => { g.loot.pocket(p, { kind: 'weapon', type: t, rarity: r, mag: WEAPONS[t].mag, alive: true }, true); const m = AMMO[WEAPONS[t].ammo]; p.ammo[WEAPONS[t].ammo] = Math.min(m.max, p.ammo[WEAPONS[t].ammo] + m.pack * 3); };
+    const g = this.game, arma = (t, r) => { g.loot.pocket(p, { kind: 'weapon', type: t, rarity: r, mag: WEAPONS[t].mag, alive: true }, true); if (WEAPONS[t].melee) return; const m = AMMO[WEAPONS[t].ammo]; p.ammo[WEAPONS[t].ammo] = Math.min(m.max, p.ammo[WEAPONS[t].ammo] + m.pack * 3); };
     const municao = () => { for (const k in AMMO) p.ammo[k] = AMMO[k].max; for (const s of p.slots) if (s) s.mag = WEAPONS[s.type].mag; };
     const curas = () => { for (const k of CURAS) p.items[k] = ITEMS[k].max; };
     if (x.k === 'arma') arma(x.t, x.r);
@@ -122,7 +122,7 @@ export class Eventos {
     this.meteoros = [];
     this.itemT = this.meteT = 1.5;
     this.festaT = 0;
-    if (!game.replay) for (const x of this.guardados.splice(0)) this.aplica(game.player, x);
+    if (!game.replay) for (const x of this.guardados.splice(0)) { this.aplica(game.player, x); game.presentes.push(x); }
   }
   acaba() { this.poderes.clear(); this.meteoros = []; this.game = null; $('app').classList.remove('ev-escuro'); }
   // só um aparelho sorteia onde as coisas caem; os outros recebem pela partida
@@ -176,7 +176,7 @@ export class Eventos {
 
   soltaItem({ x, y, z }) {
     const g = this.game, r = Math.random(), sort = (l) => l[(Math.random() * l.length) | 0];
-    const arma = r < 0.4, kind = arma ? 'weapon' : r < 0.8 ? 'item' : 'ammo', type = arma ? sort(ARMAS) : kind === 'item' ? sort(CURAS) : sort(Object.keys(AMMO));
+    const arma = r < 0.4, kind = arma ? 'weapon' : r < 0.8 ? 'item' : 'ammo', type = arma ? sort(Math.random() < 0.15 ? BRANCAS : ARMAS) : kind === 'item' ? sort(CURAS) : sort(Object.keys(AMMO));
     const rar = arma ? (Math.random() < 0.4 ? 3 : 2) : 0, mag = arma ? WEAPONS[type].mag : 0;
     const it = g.loot.add(kind, type, x, y, z, { rarity: rar, mag, queda: 24 });
     g.manda('i', it.id, type, rar, mag, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), 0, 0, kind, 24);

@@ -396,6 +396,7 @@ export class Powers {
   // ---------- habilidade ----------
   use(a, target = null) {
     if (!a.alive || a.down || a.mode !== 'ground' || a.locked || a.stunT > 0 || this.game.over || a.sobe) return false;
+    if (this.game.largada?.ativa) { this.toast(a, 'Guarde a habilidade para a partida', '#8ff0ff'); return false; }
     if (a.nada) { this.toast(a, 'Saia da água para usar', '#8ff0ff'); return false; }
     if (this.game.x1 && !this.game.x1.hab) { this.toast(a, 'Este X1 é sem habilidades', '#ffd1d1'); return false; }
     if (a.acaraje) return this.throwAcaraje(a, target);
@@ -1526,6 +1527,7 @@ export class Powers {
   // ---------- parede de concreto ----------
   wall(a) {
     if (a.nada || a.sobe) return;
+    if (this.game.largada?.ativa) { this.toast(a, 'Guarde a parede para a partida', '#8ff0ff'); return; }
     if (!a.alive || a.down || a.mode !== 'ground' || a.locked || a.stunT > 0 || this.game.over) return false;
     if (a.walls < 1) { this.toast(a, `Parede recarregando: ${Math.ceil(WALL.refill - a.wallT)}s`, '#ffd1d1'); return false; }
     a.walls--;

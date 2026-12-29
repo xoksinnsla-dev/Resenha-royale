@@ -1,12 +1,14 @@
 // Relevo da ilha: grade de alturas, textura pintada em canvas e malhas por setor.
 import * as THREE from 'three';
 import { WIND, CEU } from './environment.js';
-import { HALF, POIS, POI, ROADS, noise, fbm, smooth, lerp, clamp, coastRadius, hash2, rng } from './layout.js';
+import { HALF, POIS, POI, ROADS, noise, fbm, smooth, lerp, clamp, coastRadius, hash2, rng, LARGADA } from './layout.js';
 
 export const N = 257;
 export const STEP = (HALF * 2) / (N - 1);
 
 export function baseHeight(x, z) {
+  const L = LARGADA, di = Math.hypot(x - L.x, z - L.z);
+  if (di < 50) { const k = di + (noise(x / 7, z / 7, 5) - 0.5) * 3.4 * smooth(20, 32, di); return k < 27 ? L.h : k < 38 ? lerp(L.h, -1.3, smooth(27, 38, k)) : lerp(-1.3, -6, smooth(38, 47, k)); }
   const d = Math.hypot(x, z), a = Math.atan2(z, x);
   const edge = coastRadius(a) - d;
   if (edge < -16) return -6;

@@ -111,6 +111,7 @@ export class Hub extends Extras(DurableObject) {
       if (rota === '/api/usar') return json(this.usa(j, c.skin));
       if (rota === '/api/arma') return json(this.arma(j, c));
       if (rota === '/api/cao') return json(this.cao(j, c));
+      if (rota === '/api/ilha') return json(this.ilha(j, c));
       if (rota === '/api/feitos') return json(this.feitos(j, c));
       if (rota === '/api/passe') return json(await this.passe(j, c, url.origin));
       if (rota === '/api/cla') return this.folga('cla' + j.id, 60, 60e3) ? json(this.cla(j, c)) : json({ erro: 'Calma: espere um pouquinho' });

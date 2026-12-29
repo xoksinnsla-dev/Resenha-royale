@@ -7,7 +7,7 @@ import { POIS } from './layout.js';
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const rnd = (a, b) => a + Math.random() * (b - a);
 const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-const RANGE_PREF = { shotgun: 6, smg: 13, pistol: 14, rifle: 24, sniper: 48 };
+const RANGE_PREF = { soqueira: 1.2, faca: 1.3, taco: 1.8, espada: 2, marreta: 1.9, shotgun: 6, smg: 13, pistol: 14, rifle: 24, sniper: 48 };
 
 export class BotBrain {
   constructor(game, actor) {
@@ -119,6 +119,7 @@ export class BotBrain {
     a.slots.forEach((s, i) => {
       if (!s) return;
       const def = WEAPONS[s.type];
+      if (def.melee) { const v = d < 3.8 || (d < 9 && !this.power()) ? 11 + def.dmg / 100 : -2; if (v > bs) { bs = v; best = i; } return; } // de perto, a lâmina
       if (s.mag + a.ammo[def.ammo] <= 0) return;
       let score = { rifle: 5, smg: 4, shotgun: 3.5, sniper: 3, pistol: 2 }[s.type] + s.rarity * 0.5;
       if (s.type === 'shotgun') score += d < 9 ? 4 : d > 20 ? -3 : 0;
@@ -137,6 +138,7 @@ export class BotBrain {
       const has = a.slots.find((s) => s && s.type === it.type);
       if (has) return it.rarity > has.rarity ? 3 : 0;
       const free = a.slots.some((s) => !s);
+      if (WEAPONS[it.type].melee) return free && !a.slots.some((s) => s && WEAPONS[s.type].melee) ? 6 : 0;
       if (this.power() === 0) return 40;
       return free ? 8 + it.rarity * 2 : it.rarity >= 2 ? 3 : 0;
     }
@@ -295,7 +297,7 @@ export class BotBrain {
     if (t?.alive && this.visible && w) {
       const { d: longe, off } = this.aim(dt), def = WEAPONS[w.type];
       this.react -= dt;
-      if (this.react <= 0 && longe < def.range * 0.9 && off < 0.3) {
+      if (this.react <= 0 && !def.melee && longe < def.range * 0.9 && off < 0.3) {
         if (this.pauseT > 0) this.pauseT -= dt;
         else { it.fire = true; this.burstT += dt; if (this.burstT > (def.rate > 3 ? 0.7 : 0.05)) { this.burstT = 0; this.pauseT = rnd(0.35, 0.9); } }
       }
@@ -425,7 +427,8 @@ export class BotBrain {
         if (!w) { if (d < 1.9) it.fire = true; }
         else {
           const def = WEAPONS[type];
-          if (d < def.range * 0.95 && off < 0.25) {
+          if (def.melee) { if (d < def.range * 0.95 && off < 0.5) it.fire = true; }
+          else if (d < def.range * 0.95 && off < 0.25) {
             if (this.pauseT > 0) this.pauseT -= dt;
             else {
               it.fire = true;

@@ -8,7 +8,8 @@ import { engatinha, poseVitima, BOTE } from './caido.js';
 import { NADO, fisicaNado, entraNaAgua, pintaNado, poseNado, rasa, mergulho } from './agua.js';
 import { acha, comecaSubir, passoSubir, poseSubir, sobeDeLonge } from './escala.js';
 import { come, larga, COMIDAS } from './comer.js';
-import { WEAPONS, FISTS, RARITY, ITEMS, MOVE, DOWN } from './config.js';
+import { golpeia, andaGolpe, poseBranca, rastro, tiraFita } from './brancas.js';
+import { PARTES, WEAPONS, FISTS, RARITY, ITEMS, MOVE, DOWN } from './config.js';
 
 const _a = new THREE.Vector3(), _d = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _end = new THREE.Vector3(), _m = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -78,7 +79,7 @@ export class Actor {
   eye(out) { return out.set(this.pos.x, this.pos.y + (this.crouching ? 1.02 : 1.42), this.pos.z); }
 
   refreshMesh() {
-    if (this.wmesh) this.anim.holder.remove(this.wmesh);
+    this.wmesh?.removeFromParent();
     this.wmesh = null;
     this.meta = null;
     const w = this.weapon;
@@ -88,12 +89,12 @@ export class Actor {
     if (!m) {
       m = pele ? skinMesh(this.game.models, pele) : weaponMesh(this.game.models, w.type, w.rarity);
       // o Sapazana é criança: com ele toda arma é de brinquedo, de água
-      if (this.skin === 'sapazana' && !pele) m.material = (this.game.toyMat ||= new THREE.MeshLambertMaterial({ color: '#19c6ee', emissive: '#0a4a63' }));
+      if (this.skin === 'sapazana' && !pele && !WEAPONS[w.type].melee) m.material = (this.game.toyMat ||= new THREE.MeshLambertMaterial({ color: '#19c6ee', emissive: '#0a4a63' }));
       this.meshes.set(key, m);
     }
     this.wmesh = m;
     this.meta = weaponMeta(this.game.models, w.type);
-    this.anim.holder.add(m);
+    if (WEAPONS[w.type].melee) { m.position.set(-0.066, -0.012, 0); this.char.bones.handR.add(m); } else this.anim.holder.add(m);
   }
 
   equip(i) {
@@ -127,7 +128,7 @@ export class Actor {
 
   startReload() {
     const w = this.weapon, def = this.def;
-    if (!w || this.reloadT != null || w.mag >= def.mag || this.ammo[def.ammo] <= 0 || this.healing) return;
+    if (!w || def.melee || this.reloadT != null || w.mag >= def.mag || this.ammo[def.ammo] <= 0 || this.healing) return;
     this.reloadT = 0;
     if (this.isPlayer) this.game.audio.reload(false);
   }
@@ -184,6 +185,7 @@ export class Actor {
     let speed = this.down ? DOWN.speed * (this.carga > 0 ? BOTE.forca : 1) : this.crouching || it.aim ? MOVE.walk : it.sprint ? MOVE.sprint : MOVE.run;
     if (this.healing) speed = MOVE.walk;
     speed *= mult;
+    if (it.sprint && this.def?.melee) speed *= 1.07; // sem o peso da arma de fogo
     speed *= M.vel;
     if (this.boostT > 0) speed *= 1.2;
     if (this.slowT > 0) { this.slowT -= dt; speed *= 0.6; } // peso da queda
@@ -259,6 +261,7 @@ export class Actor {
   }
 
   updateWeapon(dt) {
+    andaGolpe(this, dt);
     if (this.numsT > 0 || this.stunT > 0) return;
     if (this.down) return;
     if (this.nada || this.sobe) { if (this.nada && this.isPlayer && this.intent.fire && !(this.avisoTiro > this.game.time)) { this.avisoTiro = this.game.time + 4; this.game.hud.toast('Nadando não dá para atirar', '#8ff0ff'); } return; }
@@ -306,6 +309,7 @@ export class Actor {
       return;
     }
     const def = this.def;
+    if (def.melee) { if (this.cd > 0 || this.switchCd > 0) return; this.cd = 1 / def.rate; golpeia(this, w.type); return; }
     if (this.reloadT != null || this.cd > 0 || this.switchCd > 0) return;
     if (w.mag <= 0) {
       if (this.ammo[def.ammo] > 0) this.startReload();
@@ -322,6 +326,7 @@ export class Actor {
   }
 
   damage(amount, from, info = {}) {
+    if (this.game.largada?.ativa) return 0; // na ilha de espera ninguém se machuca
     if (this.game.x1 && !this.game.x1.vale && !this.remote) return 0; // entre um round e outro ninguém se machuca
     if (this.protT > 0 && !info.zone && !this.remote) return 0; // acabou de voltar no 4x4
     if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force && this.suitT == null) || this.game.ev.imortal(this)) return 0;
@@ -336,6 +341,7 @@ export class Actor {
     // armadura do Claude segura 40%, só depois de fechar; enquanto as peças encaixam, ele leva dano normal
     if (this.armor && !info.zone && (this.suitT == null || this.suitT > 5)) { amount *= 0.6; this.game.powers.clang(this); }
     if (this.isPlayer && this.game.pets) amount *= this.game.pets.segura(info);
+    if (info.mata) amount = Math.max(amount, this.hp + this.shield + 1);
     let a = amount;
     const real = Math.min(amount, this.hp + (info.zone ? 0 : this.shield));
     if (!info.zone && !info.direct && this.shield > 0) {
@@ -347,6 +353,7 @@ export class Actor {
     this.hp -= a;
     if (!info.zone) { this.anim.hurt(); this.lastHurt = this.game.time; }
     if (info.slow) this.slowT = Math.max(this.slowT, info.slow);
+    if (info.empurra && from && this.mode === 'ground' && !this.locked && !this.sobe) { const dx = this.pos.x - from.pos.x, dz = this.pos.z - from.pos.z, l = Math.hypot(dx, dz) || 1; this.vel.x += (dx / l) * info.empurra; this.vel.z += (dz / l) * info.empurra; if (info.empurra > 5 && this.onGround && !this.nada) { this.vel.y = 3.4; this.onGround = false; } }
     if (from) { this.hurtBy = from; from.damageDealt += real; }
     if (this.hp <= 0.5 && !this.down && this.isPlayer && this.game.pets?.rescue()) return amount;
     if (this.hp <= 0.5) {
@@ -501,7 +508,7 @@ export class Actor {
       vy: this.vel.y,
       crouching: this.crouching,
       sprint: this.intent.sprint && sp > 5.8 && this.game.time - this.lastShot > 0.6,
-      weapon: armed ? { hold: def.hold, kick: def.kick, left: this.meta.left } : null,
+      weapon: armed && !def.melee ? { hold: def.hold, kick: def.kick, left: this.meta.left } : null,
       aiming: this.intent.aim,
       aimPitch: this.pitch,
       reload: armed && this.reloadT != null ? this.reloadT / def.reload : null,
@@ -517,6 +524,9 @@ export class Actor {
       const B = this.char.bones, w = 1 - THREE.MathUtils.smoothstep(this.deadTime, 0.1, 0.7);
       B.root.position.y -= 0.33 * w; B.root.position.z += 0.1 * w; for (const S of ['L', 'R']) { B['thigh' + S].rotation.x += 0.1 * w; B['shin' + S].rotation.x += 1.4 * w; }
     }
+    if (this.remote) andaGolpe(this, dt);
+    if (armed && def.melee && this.wmesh?.visible && !this.pose && !dead) poseBranca(this, dt);
+    if (this.golpe || this.fita?.n) rastro(this);
     if (agua) pintaNado(this, dt, camDist < 45);
     if (this.pego && this.alive) poseVitima(this.char.bones, this);
     else if (this.down) engatinha(this.char.bones, this, this.game.time, sp);
@@ -529,7 +539,7 @@ export class Actor {
   }
 
   dispose() {
-    larga(this);
+    larga(this); tiraFita(this);
     this.game.root.remove(this.char.group);
     this.char.skeleton.dispose();
   }
@@ -573,11 +583,11 @@ export function rayActor(o, d, a, max) {
     if (A > 1e-6 && disc >= 0) {
       const t = (-B - Math.sqrt(disc)) / (2 * A);
       const hy = o.y + d.y * t;
-      if (t > 0 && t < max && hy > y + (heart ? 0.72 * cr : -0.05) && hy < y + (heart ? 1.68 : 1.24) * cr && (!best || (!heart && t < best.t))) best = { t, head: false };
+      if (t > 0 && t < max && hy > y + (heart ? 0.72 * cr : -0.05) && hy < y + (heart ? 1.68 : 1.24) * cr && (!best || (!heart && t < best.t))) { const h = a.down || nk ? 1 : (hy - y) / cr; best = { t, head: false, parte: h < 0.15 ? 2 : h < 0.64 ? 1 : 0 }; }
     }
     if (heart && !best && A > 1e-6) { // pernas
       const c2 = ox * ox + oz * oz - 0.0676, q = B * B - 4 * A * c2, t = q >= 0 ? (-B - Math.sqrt(q)) / (2 * A) : -1, hy = o.y + d.y * t;
-      if (t > 0 && t < max && hy > y - 0.05 && hy < y + 0.75 * cr) best = { t, head: false };
+      if (t > 0 && t < max && hy > y - 0.05 && hy < y + 0.75 * cr) best = { t, head: false, parte: hy < y + 0.15 ? 2 : 1 };
     }
   }
   return best;
@@ -634,18 +644,18 @@ function shoot(game, actor, w, def) {
     for (const o of others) {
       if (o === actor || o.team === actor.team || !o.alive || o.mode === 'plane') continue;
       const res = rayActor(origin, dir, o, best ? best.t : wh.t);
-      if (res) best = { t: res.t, head: res.head, actor: o };
+      if (res) best = { t: res.t, head: res.head, parte: res.parte || 0, actor: o };
     }
     const t = best ? best.t : wh.t;
     _end.copy(origin).addScaledVector(dir, t);
     if (best) {
       const fall = best.t <= def.falloff ? 1 : THREE.MathUtils.lerp(1, 0.55, Math.min(1, (best.t - def.falloff) / Math.max(1, def.range - def.falloff)));
-      let dmg = def.dmg * mult * fall * (best.head ? def.head : 1);
+      let dmg = def.dmg * mult * fall * (best.head ? def.head : PARTES[best.parte]);
       if (!actor.human && !best.actor.human) dmg *= game.x4 ? 1.15 : 0.65;
       let h = hits.get(best.actor);
       if (!h) hits.set(best.actor, (h = { dmg: 0, head: false, point: _end.clone() }));
       h.dmg += dmg;
-      h.head = h.head || best.head;
+      h.head = h.head || best.head; if (best.head) { h.caps = (h.caps || 0) + 1; h.longe = best.t; }
     } else if (wh.box?.wall) {
       game.powers.hitWall(wh.box.wall, def.dmg * mult);
     } else if (wh.box?.caixa != null) {
@@ -662,7 +672,11 @@ function shoot(game, actor, w, def) {
   game.tirou(actor);
   for (const [victim, h] of hits) {
     const had = victim.shield;
-    const pegou = victim.damage(h.dmg, actor, { head: h.head, weapon: def.name });
+    // cabeça com doze (de perto) ou sniper: cai na hora. Bots só no difícil
+    let mata = !!(h.caps && def.mata && h.longe <= def.mata && !victim.raio && (actor.human || game.diff.mata));
+    if (mata && def.pellets > 1 && h.caps < 3) { const c = rayActor(origin, base, victim, def.range); mata = !!c?.head; }
+    if (mata) h.dmg = Math.min(200, Math.max(h.dmg, victim.hp + victim.shield));
+    const pegou = victim.damage(h.dmg, actor, { head: h.head, weapon: def.name, mata });
     if (!pegou) { game.effects.impact(h.point, null, 'shield'); continue; } // imune: nada de número de dano que não valeu
     if (game.camDist(h.point) < 60) game.effects.impact(h.point, null, had > 0 ? 'shield' : 'body');
     game.onHit(actor, victim, h);

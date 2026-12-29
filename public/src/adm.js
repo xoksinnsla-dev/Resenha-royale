@@ -3,7 +3,7 @@
 import { el } from './telas.js';
 import { toque } from './hud.js';
 import { SKINS } from './characters.js';
-import { ARMAS, CURAS, MIMOS, PODERES, EVENTOS, PRECOS, nivelDe, RANQUES } from './regras.js';
+import { ARMAS, BRANCAS, CURAS, MIMOS, PODERES, EVENTOS, PRECOS, nivelDe, RANQUES } from './regras.js';
 import { WEAPONS, ITEMS, RARITY } from './config.js';
 import { SKINS_ARMA } from './passe.js';
 
@@ -111,7 +111,7 @@ export class Adm {
       el('p', { class: 'nota' }, d ? `${d.on} online · ${d.jogando} em partida · ${num(d.contas)} já jogaram` : 'Buscando jogadores…'));
 
     const dar = (x) => () => this.pede({ a: 'dar', id, x });
-    const armas = el('div', { class: 'admGrade' }, ...ARMAS.map((t) => el('button', { type: 'button', style: { '--c': RARITY[this.rar].color }, onclick: () => { this.som(); dar({ k: 'arma', t, r: this.rar })(); } }, el('img', { src: this.icons[t], alt: '' }), WEAPONS[t].name)));
+    const armas = el('div', { class: 'admGrade' }, ...[...ARMAS, ...BRANCAS].map((t) => el('button', { type: 'button', style: { '--c': RARITY[this.rar].color }, onclick: () => { this.som(); dar({ k: 'arma', t, r: this.rar })(); } }, el('img', { src: this.icons[t], alt: '' }), WEAPONS[t].name)));
     const rar = el('div', { class: 'seg' }, ...RARITY.map((r, i) => el('button', { type: 'button', 'aria-pressed': String(i === this.rar), onclick: () => { this.som(); this.rar = i; this.desenha(); } }, r.name)));
     const curas = el('div', { class: 'admGrade' }, ...CURAS.map((t) => el('button', { type: 'button', style: { '--c': '#62f08a' }, onclick: () => { this.som(); dar({ k: 'cura', t })(); } }, el('img', { class: 'q', src: this.icons[t], alt: '' }), ITEMS[t].name)));
     const mimos = el('div', { class: 'admBts' }, ...Object.entries(MIMOS).map(([k, t]) => this.bt(t, dar({ k }), k === 'kit' ? 'sim' : '')));

@@ -135,6 +135,27 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #pegaArmas button,#x1armas button{background:rgba(255,255,255,.09);border-radius:11px;padding:3px 3px 5px;font-size:10.5px;font-weight:800;line-height:1.1;opacity:.6}
 #pegaArmas img,#x1armas img{width:100%;aspect-ratio:2;object-fit:contain;display:block}
 #pegaArmas button[aria-pressed="true"],#x1armas button[aria-pressed="true"]{opacity:1;box-shadow:inset 0 0 0 3px var(--ouro);background:rgba(255,210,63,.16)}
+#bPronto{display:none;position:absolute;left:max(8px,env(safe-area-inset-left));top:calc(max(6px,env(safe-area-inset-top)) + 146px);z-index:39;background:var(--ouro);color:var(--noite);font-family:var(--titulo);font-weight:400;font-size:15px;border-radius:11px;padding:6px 14px 7px;box-shadow:0 3px 0 #b8860b}
+body.largada #bPronto{display:block}#bPronto:disabled{opacity:.75}body.largada #outside,body.largada #bAbility,body.largada #touch [data-btn="wall"]{display:none!important}
+.port #bPronto{top:190px}
+.nomeIlha{position:absolute;left:0;top:0;font-size:11px;font-weight:800;white-space:nowrap;color:#fff;text-shadow:0 1px 2px #000,0 0 4px rgba(0,0,0,.8)}.nomeIlha.gente{color:#ffe28a}.nomeIlha.time{color:#8ff0ff}
+#lojaIlha{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(680px,95%);max-height:92%;z-index:42;display:flex;flex-direction:column;background:rgba(27,18,56,.97);border:3px solid #fff7ea;border-radius:18px;overflow:hidden}
+#lojaIlha.hidden{display:none}
+#lojaIlha header{display:flex;align-items:center;gap:12px;padding:8px 12px;background:#ff3d73}
+#lojaIlha header b{font-family:var(--titulo);font-weight:400;font-size:20px;flex:1}
+#lojaIlha .saldo{background:var(--ouro);color:var(--noite);font-weight:900;border-radius:20px;padding:4px 12px;font-size:14px;font-variant-numeric:tabular-nums}
+#lojaIlha .fecha{width:44px;height:36px;border-radius:10px;background:rgba(0,0,0,.28);font-size:17px}
+#lojaIlha .corpo{overflow:auto;padding:4px 12px 10px;-webkit-overflow-scrolling:touch}
+#lojaIlha h4{margin:8px 0 5px;font-size:13px;opacity:.85}#lojaIlha p{margin:8px 0 0;font-size:11.5px;opacity:.8}
+.lsups{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.lsup{background:rgba(255,255,255,.1);border-radius:12px;padding:5px 4px 0;display:flex;flex-direction:column;align-items:center;font-size:12px;overflow:hidden;line-height:1.15}
+.lsup img{height:44px;object-fit:contain}.lsup small{font-size:10px;opacity:.85}.lsup em,.larma em{font-style:normal;font-weight:900;font-size:11.5px}
+.lsup em{align-self:stretch;background:#62f08a;color:var(--noite);margin:4px -4px 0;padding:4px 0}
+.larma{display:grid;grid-template-columns:70px 100px repeat(4,1fr);gap:6px;align-items:center;margin-bottom:6px;font-size:12px}
+.larma>img{width:74px;height:38px;object-fit:contain;filter:brightness(1.4)}
+.larma button{background:var(--r);color:var(--noite);border-radius:10px;min-height:42px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;font-size:11px;font-weight:800}
+#lojaIlha .sem{opacity:.42}#lojaIlha .meu{outline:3px solid #62f08a;outline-offset:-3px;opacity:1}
+.port .larma{grid-template-columns:52px 1fr 1fr 1fr 1fr}.port .larma>img{width:52px}.port .larma>b{display:none}.port .lsups{grid-template-columns:repeat(2,1fr)}
 #x1armas{position:absolute;left:44%;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 58px);transform:translateX(-50%);width:min(360px,42%);z-index:40;background:rgba(23,17,46,.94);border-radius:14px;padding:5px 8px 8px;text-align:center;font-size:12px;font-weight:800}
 #x1armas div{margin-top:3px}#pegaArmas img,#x1armas img{filter:brightness(1.5)}
 #x1armas button{padding:4px 3px;background:rgba(255,255,255,.2);min-height:42px;display:grid;place-items:center}
@@ -454,6 +475,15 @@ body.replay.x4 #feed{margin-top:42px}
 #banner{position:absolute;left:0;right:0;top:21%;text-align:center;opacity:0;transform:scale(.85);transition:opacity .25s,transform .25s;padding:0 10px}
 .port #banner{top:24%}
 #banner.show{opacity:1;transform:none}
+#grito{position:absolute;left:0;right:0;top:57%;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:0;pointer-events:none}
+#grito strong{font-family:var(--titulo);font-weight:400;font-size:clamp(26px,5.4vw,48px);line-height:1;-webkit-text-stroke:8px var(--noite);paint-order:stroke fill;transform:rotate(-4deg);letter-spacing:.01em}
+#grito.capa strong{font-size:clamp(34px,7.4vw,66px)}
+#grito span{font-size:13px;background:var(--noite-a);border-radius:8px;padding:2px 9px}
+#grito em{font-style:normal;font-family:var(--titulo);font-size:15px;color:var(--noite);border-radius:20px;padding:2px 12px 3px;transform:rotate(-2deg)}
+#grito.show{animation:grito 1.9s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes grito{0%{opacity:0;transform:scale(2.4)}10%{opacity:1;transform:scale(.92)}16%{transform:scale(1.04)}22%,78%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-16px)}}
+.port #grito{top:60%}body.replay #grito,body.cine #grito{visibility:hidden}
+@media (prefers-reduced-motion:reduce){#grito.show{animation:gritoc 1.9s linear both}@keyframes gritoc{0%,80%{opacity:1}100%{opacity:0}}}
 #banner strong{display:block;font-family:var(--titulo);font-weight:400;font-size:clamp(22px,4.6vw,40px);-webkit-text-stroke:7px var(--noite);paint-order:stroke fill}
 #banner span{display:inline-block;margin-top:4px;background:var(--noite-a);border-radius:8px;padding:3px 10px;font-size:13px}
 #progress{position:absolute;left:50%;top:calc(50% + 92px);transform:translateX(-50%);width:170px;text-align:center;font-size:12px}
@@ -461,7 +491,17 @@ body.replay.x4 #feed{margin-top:42px}
 #progress i{display:block;height:100%;background:var(--ouro)}
 
 #bottom{position:absolute;left:50%;bottom:max(8px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;white-space:nowrap}
-#vitals{display:flex;align-items:center;gap:7px}
+#vitals{position:relative;display:flex;align-items:center;gap:7px}
+#bMochila{position:absolute;left:0;bottom:calc(100% + 5px);display:flex;align-items:center;gap:4px;height:32px;padding:0 9px 0 6px;border-radius:9px;background:var(--noite-a);font-size:11px;font-weight:900}
+#bMochila svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}#bMochila[aria-pressed=true]{background:var(--ouro);color:var(--noite)}
+body.flying #bMochila,body.drive #bMochila,body.down #bMochila,body.largada #bMochila,body.replay #bMochila{display:none}
+#mochila{position:absolute;left:50%;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 92px);transform:translateX(-50%);z-index:38;width:434px;max-width:94%;background:rgba(27,18,56,.94);border:2px solid #fff7ea;border-radius:14px;padding:5px 7px 7px}
+#mochila header{display:flex;align-items:center;gap:8px;font-size:12px}#mochila header b{flex:1;padding-left:4px}#mochila .fecha{width:38px;height:30px;font-size:15px}
+#mochila>div{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;max-height:150px;overflow:auto}
+#mochila>div button{width:65px;height:58px;border-radius:10px;background:rgba(255,255,255,.1);border-bottom:4px solid var(--r);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+#mochila img{height:24px;max-width:58px;object-fit:contain;filter:brightness(1.3)}#mochila i{height:24px;font-style:normal;color:var(--r);font-size:16px;letter-spacing:2px}
+#mochila>div b{font-size:10px;max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mochila small{font-size:9px;opacity:.85}#mochila p{font-size:12px;padding:8px}
+.port #mochila{max-width:94%;bottom:300px}
 #face{width:46px;height:46px;border-radius:12px;background:var(--noite-a);border:2px solid var(--papel)}
 .bars{display:flex;flex-direction:column;gap:3px;width:200px}
 .port .bars{width:220px}
@@ -884,13 +924,16 @@ body.heli #touch [data-btn="jump"]{display:none}
     <div id="falas" class="hidden"></div>
     <div id="missaoOk" class="hidden"><b>MISSÃO COMPLETA</b><span></span></div>
     <div id="banner"></div>
+    <div id="grito" aria-live="polite"></div>
     <div id="cross"><i></i><i></i><i></i><i></i></div>
     <div id="hitmark"></div>
     <div id="prompt" class="hidden"><kbd>E</kbd><span id="promptText"></span></div>
     <div id="progress" class="hidden"><span id="plabel"></span><div><i id="pfill"></i></div></div>
     <div id="toast"></div>
+    <div id="mochila" class="hidden" role="dialog" aria-label="Mochila"><header><b>Toque no que quer soltar para o time</b><button type="button" class="fecha" aria-label="Fechar">✕</button></header><div></div></div>
     <div id="bottom">
       <div id="vitals">
+        <button type="button" id="bMochila" aria-label="Mochila: soltar itens" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM9.5 5V3.6h5V5M9 14h6v7M9 14v7M9 10.5h6"/></svg>SOLTAR</button>
         <img id="face" alt="">
         <div class="bars">
           <div class="bar sh"><i id="shfill"></i><span id="shval">0</span></div>
@@ -933,6 +976,8 @@ body.heli #touch [data-btn="jump"]{display:none}
       <button type="button" id="repVel" aria-label="Velocidade">1×</button><button type="button" id="repCam">Livre</button><button type="button" id="repJog">Play da partida</button></div>
   </div>
 
+  <button type="button" id="bPronto">COMEÇAR JÁ</button>
+  <div id="lojaIlha" class="hidden" role="dialog" aria-label="Loja da Resenha"><header><b>LOJA DA RESENHA</b><span class="saldo"></span><button type="button" class="fecha" aria-label="Fechar">✕</button></header><div class="corpo"></div></div>
   <div id="x1armas" class="hidden"><b>Suas armas: toque para trocar</b><div></div></div>
   <div id="end" class="hidden">
     <div class="box">

@@ -13,6 +13,7 @@ const FALANTES = [[-0.62, 0.62, 0.42], [0.62, 0.62, 0.42], [-0.62, 1.52, 0.34], 
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3();
 const m4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 let modelo = null;
+export const geometriaCaixa = () => geometria();
 function geometria() {
   if (modelo) return modelo;
   const B = new Batch(), PI = Math.PI, cubo = new THREE.BoxGeometry(1, 1, 1), cil = (n) => new THREE.CylinderGeometry(1, 1, 1, n), aro = new THREE.TorusGeometry(1, 0.1, 8, 22), casca = '#23202c', quina = '#8e95a1';

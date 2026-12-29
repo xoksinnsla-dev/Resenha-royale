@@ -1,5 +1,5 @@
 // Skins de arma, missões, Passe da Resenha (com Pix) e clãs. Entra como uma camada da mesa principal (hub.js).
-import { PRECOS, limpaNick } from '../public/src/regras.js';
+import { PRECOS, limpaNick, compraIlha, temIlha, ILHA } from '../public/src/regras.js';
 import { SKINS_ARMA, PRECO_PASSE, extrasNovos, emDia, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso, fimDa, temporadaDe } from '../public/src/passe.js';
 import { arrumaCaes, mexeCaes, bitsCaes } from '../public/src/matilha.js';
 import { chavePix, pixCopia } from '../public/src/pix.js';
@@ -35,6 +35,16 @@ export const Extras = (Base) => class extends Base {
   verEx(id) { const e = this.ex(id), v = this.venda(); return { ...e, fim: fimDa(e.passe.t), venda: v.on ? { preco: v.preco, auto: v.auto } : null, espera: !!this.um("SELECT 1 AS x FROM compras WHERE jogador = ? AND estado = 'espera' AND avisou > 0", id) }; }
   armasDe(id) { return armasEmUso(this.ex(id).uso); }
   caesDe(id) { return bitsCaes(this.ex(id).vao); }
+  // loja da ilha de espera: só vale na partida em que a pessoa está, antes de o dirigível sair
+  ilha(j, c) {
+    const g = this.um('SELECT * FROM jogo WHERE jogador = ?', j.id);
+    if (!g || g.m !== String(c.m) || !temIlha(g.modo) || agora() - g.ini > (ILHA.seg + 8) * 1000) return { erro: 'A loja já fechou' };
+    const e = this.ex(j.id), r = compraIlha(e, g.m, { k: String(c.k), t: String(c.t), r: Number(c.r) }, j.rp);
+    if (r.erro) return r;
+    if (r.gasta) this.sql.exec('UPDATE jogadores SET rp = rp - ? WHERE id = ?', r.gasta, j.id);
+    this.poeEx(j.id, e);
+    return this.ficha(this.jogador(j.id));
+  }
   // cachorros: comprar, levar junto ou deixar em casa
   cao(j, c) {
     const e = this.ex(j.id), r = mexeCaes(e, String(c.a), String(c.id), j.rp);

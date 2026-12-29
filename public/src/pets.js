@@ -116,7 +116,7 @@ export class Pets {
   acha() {
     const p = this.a, w = p.weapon || p.slots.find(Boolean), comida = p.items.coxinha + p.items.marmita;
     if (p.hp < 60 && comida < 1) return ['item', 'coxinha', 1];
-    if (w) { const t = WEAPONS[w.type].ammo, k = AMMO[t]; if (p.ammo[t] < k.max * 0.7) return ['ammo', t, k.pack]; }
+    if (w && !WEAPONS[w.type].melee) { const t = WEAPONS[w.type].ammo, k = AMMO[t]; if (p.ammo[t] < k.max * 0.7) return ['ammo', t, k.pack]; }
     if (p.items.coxinha < ITEMS.coxinha.max) return ['item', 'coxinha', 1];
     return null;
   }

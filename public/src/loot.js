@@ -16,8 +16,8 @@ const weighted = (list, rand) => {
   for (const [v, w] of list) if ((r -= w) <= 0) return v;
   return list[0][0];
 };
-const GROUND_W = [['pistol', 22], ['smg', 24], ['rifle', 28], ['shotgun', 18], ['sniper', 8]];
-const CHEST_W = [['rifle', 34], ['shotgun', 20], ['smg', 18], ['sniper', 20], ['pistol', 8]];
+const GROUND_W = [['pistol', 22], ['smg', 24], ['rifle', 28], ['shotgun', 18], ['sniper', 8], ['soqueira', 2.4], ['faca', 2.4], ['taco', 1.8], ['espada', 1.1], ['marreta', 0.8]]; // brancas: umas 8 em cada 100
+const CHEST_W = [['rifle', 34], ['shotgun', 20], ['smg', 18], ['sniper', 20], ['pistol', 8], ['soqueira', 1.5], ['faca', 2], ['taco', 2.5], ['espada', 3], ['marreta', 2]];
 const GROUND_R = [[0, 56], [1, 28], [2, 12], [3, 4]];
 const CHEST_R = [[1, 42], [2, 38], [3, 20]];
 const ITEM_W = [['coxinha', 55], ['guarana', 19], ['choco', 19], ['marmita', 12]];
@@ -99,6 +99,7 @@ export class Loot {
   spawnWeapon(x, y, z, type, rarity, id, toss) {
     const def = WEAPONS[type];
     this.add('weapon', type, x, y, z, { id, rarity, mag: def.mag, toss });
+    if (!def.ammo) return; // arma branca não leva munição
     const ox = toss ? [toss[0] * 0.6 + 0.35, toss[1] * 0.6 - 0.35, toss[2]] : null;
     this.add('ammo', def.ammo, x + (toss ? 0 : 0.55), y, z + (toss ? 0 : 0.25), { id: id + 'm', toss: ox });
   }
@@ -180,7 +181,7 @@ export class Loot {
   autoPickup(actor) {
     let msg = null;
     for (const it of this.items) {
-      if (!it.alive || it.air || (it.pickAt || 0) > this.game.time) continue;
+      if (!it.alive || it.air || (it.pickAt || 0) > this.game.time || (it.de === actor && it.volta > this.game.time)) continue;
       const dx = it.x - actor.pos.x, dz = it.z - actor.pos.z;
       if (dx * dx + dz * dz > 1.3 || Math.abs(it.y - actor.pos.y) > 1.2) continue;
       if (it.kind === 'weapon' && actor.slots.every(Boolean)) continue;

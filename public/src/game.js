@@ -24,6 +24,10 @@ import { Chefe } from './chefe.js';
 import { Volta } from './volta.js';
 import { Quatro } from './x4.js';
 import { UmX1 } from './x1.js';
+import { Largada } from './largada.js';
+import { grita } from './abates.js';
+import { Mochila } from './mochila.js';
+import { ILHA, temIlha } from './regras.js';
 import { Gravador, Cena, Reprodutor, CamReplay, melhorJogada } from './replay.js';
 
 const _p = new THREE.Vector3();
@@ -45,7 +49,8 @@ export class Game {
     this.rec = null; this.cena = null; this.fila = null; this.viuJogada = false; this.fimGeral = false;
     this.root = new THREE.Group();
     this.scene.add(this.root);
-    this.time = 0;
+    this.time = !cfg.replay && temIlha(cfg.modo) ? -ILHA.seg : 0; // antes do zero todo mundo está na ilha de espera
+    this.nivel = cfg.diff; this.largada = null; this.presentes = [];
     this.viveu = undefined; this.rodou = 0;
     this.over = false;
     this.victory = false;
@@ -98,7 +103,8 @@ export class Game {
     this.volta = new Volta(this); // fichas e orelhões
     this.chefe = new Chefe(this);
     this.deploy = new Deploy(this);
-    if (!this.x4) this.deploy.begin();
+    if (!cfg.replay && temIlha(cfg.modo)) this.largada = new Largada(this);
+    if (!this.x4 && !this.largada) this.deploy.begin();
     this.ev.comeca(this);
     if (cfg.replay) this.net = new Reprodutor(this, cfg.replay);
     else { this.rec = new Gravador(this, cfg); if (cfg.link) this.net = new Sync(this, cfg.link); }
@@ -106,10 +112,10 @@ export class Game {
     this.input.reset();
     this.camera.clearViewOffset();
     this.hud.start(this.player);
-    (this.falas ||= new Falas(this).teclas()).comeca();
-    this.x4?.comeca();
+    (this.falas ||= new Falas(this).teclas()).comeca(); this.mochila ||= new Mochila(this); this.mochila.abre(false);
+    this.x4?.comeca(); this.largada?.comeca();
     const gente = this.actors.filter((a) => a.human).length, time = this.mates(this.player);
-    if (!this.x4) this.hud.banner(time.length === 1 ? 'VOCÊ E ' + time[0].name.toUpperCase() : time.length ? `SEU ${NOME_TIME[this.tam].toUpperCase()} ESTÁ PRONTO` : 'PREPARE-SE!', time.length > 1 ? time.map((m) => m.name).join(', ') + ' e você' : gente > 1 ? `${gente} jogadores e ${this.total - gente} bots na ilha` : this.input.touch ? 'Toque em PULAR quando quiser saltar' : 'Aperte ESPAÇO para saltar do dirigível', '#ffd23f', 4);
+    if (!this.x4 && !this.largada) this.hud.banner(time.length === 1 ? 'VOCÊ E ' + time[0].name.toUpperCase() : time.length ? `SEU ${NOME_TIME[this.tam].toUpperCase()} ESTÁ PRONTO` : 'PREPARE-SE!', time.length > 1 ? time.map((m) => m.name).join(', ') + ' e você' : gente > 1 ? `${gente} jogadores e ${this.total - gente} bots na ilha` : this.input.touch ? 'Toque em PULAR quando quiser saltar' : 'Aperte ESPAÇO para saltar do dirigível', '#ffd23f', 4);
     this.audio.horn();
     this.running = true;
     this.clima.comeca(this);
@@ -157,7 +163,7 @@ export class Game {
 
   // conta para missões e passe; avisa quando uma missão do dia completa
   feito(k, n = 1) {
-    if (!(n > 0) || this.modo === 'treino' || this.x1 || this.replay) return;
+    if (!(n > 0) || this.modo === 'treino' || this.x1 || this.replay || this.largada?.ativa) return;
     const antes = this.fe[k] || 0, m = this.missoes.findIndex((x) => x.k === k);
     this.fe[k] = antes + n;
     if (m < 0) return;
@@ -200,7 +206,7 @@ export class Game {
     this.powers.dispose();
     for (const k of this.packs) k.dispose();
     this.vehicles.dispose(); this.gatos.dispose(); this.caixas.dispose();
-    this.chefe.dispose(); this.volta.dispose(); this.x4?.dispose();
+    this.chefe.dispose(); this.volta.dispose(); this.x4?.dispose(); this.largada?.dispose(); this.mochila?.dispose();
     this.shadows.dispose();
     this.deploy.dispose();
     this.zone.dispose();
@@ -227,6 +233,7 @@ export class Game {
   }
 
   interact(actor) {
+    if (this.largada?.ativa) { if (actor.isPlayer && this.largada.pertoDaLoja(actor)) this.largada.abre(!this.largada.aberta); return; }
     const mate = this.fallen(actor);
     if (mate) { this.help(actor, mate); return; }
     const presa = this.finaliza.alvo(actor);
@@ -273,7 +280,7 @@ export class Game {
     this.effects.burst(_p.set(a.pos.x, a.pos.y + 1, a.pos.z), 14, ['#ff5d7a', '#ffffff'], { speed: 3, up: 2, size: 0.08, life: 0.6, g: 7 });
     if (a === p) { this.audio.defeat(); this.hud.banner('VOCÊ CAIU!', this.tam > 2 ? 'Rasteje até alguém do seu time para te levantar' : 'Rasteje até o seu parceiro: ele pode te levantar', '#ff5d7a', 3); }
     else if (a.team === p.team) { this.audio.warn(); this.hud.banner(a.name.toUpperCase() + ' CAIU!', 'Chegue perto e toque em LEVANTAR', '#8ff0ff', 3); }
-    else if (by === p) { this.audio.kill(); this.hud.banner('DERRUBOU ' + a.name.toUpperCase(), 'Chegue perto e toque em FINALIZAR', '#ffb26b', 1.8); }
+    else if (by === p) { this.audio.kill(); if (!this.replay) grita(this, a, info, true); this.hud.banner('DERRUBOU ' + a.name.toUpperCase(), 'Chegue perto e toque em FINALIZAR', '#ffb26b', 1.8); }
   }
   onRevive(a) {
     if (!a.remote) this.manda('u', a.id);
@@ -282,6 +289,7 @@ export class Game {
 
   onHit(attacker, victim, h) {
     if (attacker === this.player) {
+      this.ultCapa = { v: victim, head: h.head, t: this.time };
       this.hud.hitmarker(h.head, !victim.alive);
       this.hud.number(h.point, h.dmg, h.head, victim.shield > 0);
       this.audio.hit(h.head);
@@ -301,7 +309,7 @@ export class Game {
     this.effects.burst(_p.set(victim.pos.x, victim.pos.y + 1.4, victim.pos.z), 18, ['#ffd23f', '#fff275', '#ffffff'], { speed: 3, up: 2.5, size: 0.09, life: 0.7, g: 7 });
     if (killer && killer !== victim) killer.kills++;
     const mine = victim === p || killer === p || victim.team === p.team;
-    if (killer) this.hud.feed(killer.name, victim.name, info.head ? 'headshot' : info.weapon === 'Soco' ? 'socou' : info.weapon === 'Faca' ? 'finalizou' : info.weapon || 'eliminou', mine);
+    if (killer) this.hud.feed(killer.name, victim.name, info.head ? 'deu capa em' : info.weapon === 'Soco' ? 'socou' : info.weapon === 'Faca' ? 'finalizou' : info.weapon || 'eliminou', mine);
     else this.hud.feed(null, victim.name, info.weapon && info.weapon !== 'eliminou' ? info.weapon : 'caiu na tempestade', mine);
 
     if (victim === p) this.viveu ??= this.time;
@@ -310,7 +318,7 @@ export class Game {
       this.feito({ Fuzil: 'fuzil', Submetralhadora: 'sub', Escopeta: 'escopeta', Sniper: 'sniper', Soco: 'soco' }[info.weapon] || 'outros');
       if (info.head) this.feito('cabeca');
       if (victim.pos.distanceTo(p.pos) > 50) this.feito('longe');
-      this.audio.kill();
+      this.audio.kill(); if (!this.replay) grita(this, victim, info);
       this.hud.banner('ELIMINOU ' + victim.name.toUpperCase(), this.x1 ? '' : this.x4 ? `${this.x4.placar[p.team]} × ${this.x4.placar[1 - p.team]}` : this.teams > 1 ? (this.duo ? `Restam ${this.teams} ${NOME_TIMES[this.tam]}` : `Restam ${this.alive} na resenha`) : '', '#ff5d7a', 1.8);
     }
     if (victim === p) {
@@ -373,11 +381,12 @@ export class Game {
     if (this.frozen) return;
     this.time += dt;
     this.pathBudget = 1;
-    const ct = this.net ? this.net.tick(dt) : dt; // tempestade e dirigível andam no relógio da partida
+    const ct = this.net ? this.net.tick(dt) : this.largada?.ativa ? 0 : dt; // tempestade e dirigível andam no relógio da partida
     this.ctl.update(dt);
     this.ev.antes();
     const parado = this.x4 && (this.x4.fim || !this.x4.valendo);
     for (const b of this.bots) {
+      if (this.largada?.ativa) { if (!b.a.remote && b.a.mode === 'ground') this.largada.bot(b, dt); continue; }
       if (parado) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = b.a.intent.jump = false; continue; }
       if (b.a.alive && !b.a.remote && b.a.mode === 'drive') { b.carona(dt); continue; }
       if (b.a.alive && !b.a.remote && b.a.mode === 'ground' && !b.a.locked && !b.a.stunT && !b.a.fin) {
@@ -409,7 +418,7 @@ export class Game {
     this.caixas.update(dt);
     this.chefe.update(dt);
     this.volta.update(dt);
-    this.x4?.update(dt);
+    this.x4?.update(dt); this.largada?.update(dt); if (!this.replay) this.mochila?.update();
     if (p.alive && p.mode === 'drive' && p.vehicle) { this.rodou = (this.rodou || 0) + Math.abs(p.vehicle.speed) * dt; if (this.rodou >= 5) { this.feito('metros', Math.floor(this.rodou)); this.rodou %= 1; } }
     this.ev.update(dt);
 
@@ -476,7 +485,7 @@ export class Game {
   party(pos) {
     const c = this.world.club, a = this.audio;
     if (!c || !a.musicGain) return;
-    const d = Math.hypot(pos.x - c.x, pos.z - c.z), festa = this.ev.on('festa'), on = (d < 38 || festa) && a.sound && a.musicOn && !this.over;
+    const d = Math.min(Math.hypot(pos.x - c.x, pos.z - c.z), this.largada?.pista(pos) ?? 999), festa = this.ev.on('festa'), on = (d < 38 || festa) && a.sound && a.musicOn && !this.over;
     if (on) { a.musicGain.gain.value = 0.22 * (festa ? 1 : Math.min(1, (38 - d) / 26)); if (!a.timer) a.music(true); this.partying = true; }
     else if (this.partying) { a.music(false); a.musicGain.gain.value = 0.22; this.partying = false; }
   }

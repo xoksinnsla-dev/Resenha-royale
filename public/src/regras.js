@@ -1,5 +1,5 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 15;
+export const VERSAO = 16;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
 export const VAGAS_X4 = 8, X4 = { ini: 7, seg: 180, extra: 45, volta: 4, escudo: 2.2 };
@@ -74,6 +74,35 @@ export function pontosRanque({ place, teams, kills = 0, pr = 0 }) {
 }
 export const DIFICULDADE_RANQUE = ['facil', 'medio', 'medio', 'dificil', 'dificil', 'dificil'];
 
+// ---------------------------------------------------------------- Ilha da Largada: espera e loja antes da partida
+export const ILHA = { seg: 40, loja: 10 };
+export const temIlha = (modo) => modo === 'casual' || modo === 'ranqueada' || modo === 'treino';
+export const PRECO_ARMA = [10, 25, 50, 100]; // comum, raro, épico, lendário
+export const PRECO_BRANCA = [20, 45, 90, 180]; // mais raras e com mais dano
+export const precoArma = (t, r) => (BRANCAS.includes(t) ? PRECO_BRANCA : PRECO_ARMA)[r];
+// quanto mais vida ou escudo dá, mais caro: 1 R.P. a cada 5 pontos
+export const SUPRIMENTOS = { coxinha: { vale: 30, max: 3 }, guarana: { vale: 50, max: 2 }, choco: { vale: 50, max: 2 }, marmita: { vale: 100, max: 1 } };
+export const precoItem = (t) => Math.round(SUPRIMENTOS[t].vale / 5);
+// e: extras da pessoa; m: partida. Trocar por uma raridade melhor cobra só a diferença
+export function compraIlha(e, m, { k, t, r } = {}, rp = 0) {
+  m = String(m);
+  const c = e.ilha?.m === m ? structuredClone(e.ilha) : { m, a: {}, i: {} };
+  let gasta = 0;
+  if (k === 'arma') {
+    if ((!ARMAS.includes(t) && !BRANCAS.includes(t)) || !Number.isInteger(r) || r < 0 || r > 3) return { erro: 'Arma desconhecida' };
+    const tem = c.a[t];
+    if (tem != null && tem >= r) return { erro: 'Você já tem essa arma' };
+    if (tem == null && Object.keys(c.a).length >= 4) return { erro: 'Só cabem 4 armas' };
+    gasta = precoArma(t, r) - (tem != null ? precoArma(t, tem) : 0); c.a[t] = r;
+  } else if (k === 'item' && Object.hasOwn(SUPRIMENTOS, String(t))) {
+    if ((c.i[t] || 0) >= SUPRIMENTOS[t].max) return { erro: 'Não cabe mais desse' };
+    gasta = precoItem(t); c.i[t] = (c.i[t] || 0) + 1;
+  } else return { erro: 'Item desconhecido' };
+  if (rp < gasta) return { erro: `Faltam ${gasta - rp} R.P.` };
+  e.ilha = c;
+  return { gasta };
+}
+
 // ---------------------------------------------------------------- X1 amistoso
 // ini: primeiro round; vence: rounds para ganhar; janela: tempo para contar os dois caindo juntos; pausa: entre rounds; prepara: contagem no lugar; fecha/seg: a área encolhe
 export const X1 = { ini: 11, vence: 5, max: 10, janela: 0.9, pausa: 6.4, prepara: 4, fecha: 55, seg: 40, armas: 3, mapas: 6 };
@@ -138,12 +167,13 @@ export function montaElenco(grupos, { modo, total = vagasDe(modo), tam = 1, seed
 // ---------------------------------------------------------------- painel do ADM
 // o servidor confere cada pedido com estas listas antes de mandar para alguém
 export const ARMAS = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper'];
+export const BRANCAS = ['soqueira', 'faca', 'taco', 'espada', 'marreta']; // iguais às do config.js
 export const CURAS = ['coxinha', 'marmita', 'guarana', 'choco'];
 export const MIMOS = { kit: 'Kit lendário completo', municao: 'Munição cheia', curas: 'Curas cheias', vida: 'Vida cheia', escudo: 'Escudo cheio', hab: 'Habilidade pronta', parede: '+3 paredes', levanta: 'Levantar do chão' };
 export const PODERES = { imortal: 'Imortal', turbo: 'Super velocidade', pulao: 'Super pulo', infinita: 'Munição infinita', sempre: 'Habilidade sem espera' };
 export function mimoOk(x) {
   if (!x || typeof x !== 'object') return null;
-  if (x.k === 'arma' && ARMAS.includes(x.t)) return { k: 'arma', t: x.t, r: Math.max(0, Math.min(3, x.r | 0)) };
+  if (x.k === 'arma' && (ARMAS.includes(x.t) || BRANCAS.includes(x.t))) return { k: 'arma', t: x.t, r: Math.max(0, Math.min(3, x.r | 0)) };
   if (x.k === 'cura' && CURAS.includes(x.t)) return { k: 'cura', t: x.t };
   if (x.k === 'poder' && Object.hasOwn(PODERES, x.t)) return { k: 'poder', t: x.t, on: x.on ? 1 : 0 };
   if (Object.hasOwn(MIMOS, x.k)) return { k: x.k };

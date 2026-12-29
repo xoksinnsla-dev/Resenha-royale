@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { Actor, ghostShot, rayWorld } from './actor.js';
 import { Sync, TYPES, TAM, empacota, abrePacote, fechaPacote, meio } from './sync.js';
-import { WEAPONS } from './config.js';
+import { WEAPONS, BRANCAS } from './config.js';
+import { golpeia } from './brancas.js';
 import { makeHeli } from './powers.js';
 import { poseFaca } from './caido.js';
 import { VERSAO } from './regras.js';
@@ -54,9 +55,10 @@ export class Gravador extends Gravacao {
     super({ cfg: structuredClone(c) });
     this.game = game;
   }
-  push(ev) { if (this.ev.length < 60000) this.ev.push([Math.round(this.game.agora() * 100) / 100, ...ev]); }
+  push(ev) { if (this.ev.length < 60000 && !this.game.largada?.ativa) this.ev.push([Math.round(this.game.agora() * 100) / 100, ...ev]); }
   passo() {
     const t = this.game.agora();
+    if (this.game.largada?.ativa || t < 0) return; // a ilha de espera não entra na gravação
     this.ini ??= Math.round(t * 100) / 100;
     while (this.k < LIMITE && t >= this.ini + this.k / HZ) {
       const b = (this.k / BLOCO) | 0, o = (this.k % BLOCO) * this.linha, u = (this.blocos[b] ||= new Uint8Array(BLOCO * this.linha)), d = this.vista(b);
@@ -190,7 +192,7 @@ export class Cena {
   evento(e) {
     const a = this.fant.get(e[2]), g = this.game;
     if (e[1] === 's') { if (a && a.mode !== 'dead') ghostShot(g, a, TYPES[e[3]], new THREE.Vector3(e[4], e[5], e[6])); }
-    else if (e[1] === 'j') a?.anim.punch();
+    else if (e[1] === 'j') { if (a && BRANCAS[e[3] - 1]) golpeia(a, BRANCAS[e[3] - 1], e[4] | 0); else a?.anim.punch(); }
     else if (e[1] === 'H' && a) { const k = COMIDAS[e[3]]; if (k) { a.vaiComer = [k, (e[4] || 15) / 10]; if (a.healing) Object.assign(a.healing, { kind: k, dur: a.vaiComer[1] }); } }
     else if (e[1] === 'F' && a) { const v = this.fant.get(e[3]); if (v && e[3] >= 0) { const f = { a, v, t: 0, yaw: e[4] }; a.fin = f; v.pego = f; a.pose = (b) => poseFaca(b, a, f); } else { if (a.fin) a.fin.v.pego = null; a.fin = null; a.pose = null; } }
     else if (e[1] === 'k' && a) {

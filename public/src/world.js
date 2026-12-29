@@ -8,6 +8,7 @@ import { arrumaBaus } from './baus.js';
 import { poeOrelhoes } from './orelhoes.js';
 import { poeCaixas } from './caixas.js';
 import { aguaFonte, FONTE } from './fonte.js';
+import { poeIlha } from './largada.js';
 import { mexeOndas } from './ondas.js';
 import { parque, animado } from './parque.js';
 import { scatter, buildVegetation } from './vegetation.js';
@@ -81,6 +82,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
   P.extras(B);
   poeOrelhoes(B);
   poeCaixas(B);
+  poeIlha(B);
   const tb = performance.now();
   arrumaBaus(B);
   window.__baus = { ms: performance.now() - tb, l: B.chests };

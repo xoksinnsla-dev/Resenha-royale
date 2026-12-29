@@ -1,6 +1,7 @@
 // Ponto de entrada: carrega tudo, alterna entre lobby e partida e roda o laço principal.
 import * as THREE from 'three';
 import { Models, setCheapMaterials } from './assets.js';
+import { poeBrancas } from './brancas.js';
 import { loadDecalImages } from './characters.js';
 import { loadHeart } from './coracao.js';
 import { buildWorld } from './world.js';
@@ -13,7 +14,7 @@ import { GameAudio } from './audio.js';
 import { SETTINGS, DIFFICULTY } from './config.js';
 import { abreConta } from './conta.js';
 import { emblema } from './telas.js';
-import { RANQUES, nivelDe } from './regras.js';
+import { RANQUES, nivelDe, compraIlha } from './regras.js';
 import { Adm } from './adm.js';
 import { Clima } from './clima.js';
 import { Arquivo } from './replay.js';
@@ -108,6 +109,7 @@ async function boot(data = {}) {
   progress(0.97, 'Tirando a foto da galera…');
   stage = 'fotos';
   await pause(30);
+  poeBrancas(models);
   const images = makeImages(renderer, models, decals);
 
   const scene = new THREE.Scene();
@@ -240,6 +242,10 @@ async function boot(data = {}) {
       conta.emDia?.();
       game.missoes = structuredClone(conta.ex.mis.l);
       game.armasX1 = [...settings.x1.armas];
+      // compras da ilha de espera: no treino é tudo grátis; no site quem cobra é o servidor
+      const gratis = cfg.modo === 'treino', id = String((conta.tipo === 'servidor' && conta.partida) || 's' + cfg.seed), solta = {};
+      game.ilhaConta = () => { const e = gratis ? solta : conta.ex, c = e.ilha?.m === id ? e.ilha : { a: {}, i: {} }; return { rp: conta.perfil.rp, gratis, a: c.a, i: c.i }; };
+      game.compraIlha = async (o) => (gratis ? compraIlha(solta, id, o, 1e9) : conta.ilha(id, o));
       contou = false;
       game.start(cfg);
     } catch (e) {
@@ -364,6 +370,8 @@ async function boot(data = {}) {
   click('bFull', () => fullscreen(false));
   click('bAgain', () => { const x1 = game.modo === 'x1'; goHome(); if (x1) lobby.revanche(); else lobby.play(); });
   click('bHome', goHome);
+  toque($('bPronto'), () => game.largada?.confirma());
+  $('lojaIlha').addEventListener('click', (e) => { if (e.target.closest('.fecha')) game.largada?.abre(false); });
   click('bReplay', () => { if (game.rec) abreReplay(game.rec); });
   click('bJogada', () => { $('end').classList.add('hidden'); if (!game.cenaJogada(() => $('end').classList.remove('hidden'))) $('end').classList.remove('hidden'); });
   toque($('pulaCena'), () => { if (game.cena) game.cena.pulou = true; });

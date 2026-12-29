@@ -1,17 +1,20 @@
 // Liga a partida à rede: manda o que é deste aparelho e mostra, sem tranco, o que vem dos outros.
 // Cada pessoa manda no próprio personagem; os bots são de um aparelho só (o "dono"), escolhido pelo servidor.
 import * as THREE from 'three';
-import { WEAPONS, ITEMS, AMMO } from './config.js';
+import { WEAPONS, ITEMS, AMMO, BRANCAS, RARITY } from './config.js';
+import { golpeia } from './brancas.js';
 import { ghostShot } from './actor.js';
 import { mergulho } from './agua.js';
 import { sobeDeLonge } from './escala.js';
 import { COMIDAS } from './comer.js';
 
 export const TYPES = Object.keys(WEAPONS);
+const WEAPONS_NOME = new Set(Object.values(WEAPONS).map((w) => w.name));
 const MODES = ['ground', 'plane', 'skydive', 'parachute', 'drive', 'fly', 'heli', 'launch'];
 const EMOTES = [null, 'passinho', 'samba', 'dab', 'vitoria', 'aceno', 'pose'];
 export const TAM = 19;
 const TICK = 1 / 15;
+const ANTES = 200; // o relógio da partida é negativo na ilha de espera: soma para caber no pacote
 const TAU = Math.PI * 2;
 const clamp = THREE.MathUtils.clamp;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = {};
@@ -29,18 +32,19 @@ export function empacota(d, o, a) {
   d.setInt8(o + 10, clamp(Math.round(a.vel.x * 2.5), -127, 127));
   d.setInt8(o + 11, clamp(Math.round(a.vel.z * 2.5), -127, 127));
   d.setUint8(o + 12, Math.max(0, MODES.indexOf(a.mode)) | (a.crouching ? 8 : 0) | (it.aim ? 16 : 0) | (a.onGround ? 32 : 0) | (it.sprint ? 64 : 0) | (a.down ? 128 : 0));
-  d.setUint8(o + 13, (w ? TYPES.indexOf(w.type) + 1 | w.rarity << 3 : 0) | (a.reloadT != null ? 32 : 0) | (a.healing ? 64 : 0) | (a.reviving ? 128 : 0));
+  const tw = w ? TYPES.indexOf(w.type) : -1; // as brancas vêm depois das cinco de fogo: um bit no byte da dança diz qual é o grupo
+  d.setUint8(o + 13, (w ? (tw % 5) + 1 | w.rarity << 3 : 0) | (a.reloadT != null ? 32 : 0) | (a.healing ? 64 : 0) | (a.reviving ? 128 : 0));
   d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
   d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
-  d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)));
+  d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)) | (tw > 4 ? 128 : 0));
   d.setUint16(o + 17, (a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0) | (a.nada ? 0x4000 : 0) | (a.sobe ? 0x8000 : 0), true); // veículo, banco, nadando, escalando
 }
 export function abrePacote(d, o, t) {
-  const f = d.getUint8(o + 12), w = d.getUint8(o + 13), vb = d.getUint16(o + 17, true);
+  const f = d.getUint8(o + 12), e = d.getUint8(o + 16), w = d.getUint8(o + 13) | (e & 128 ? 256 : 0), vb = d.getUint16(o + 17, true);
   return {
     t, x: d.getInt16(o + 1, true) / 100, y: d.getInt16(o + 3, true) / 100, z: d.getInt16(o + 5, true) / 100,
     yaw: d.getUint16(o + 7, true) / 65535 * TAU, pitch: d.getInt8(o + 9) / 80, vx: d.getInt8(o + 10) / 2.5, vz: d.getInt8(o + 11) / 2.5,
-    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: (vb & 4095) - 1, lug: (vb >> 12) & 3, nada: !!(vb & 0x4000), sobe: !!(vb & 0x8000),
+    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: e & 127, v: (vb & 4095) - 1, lug: (vb >> 12) & 3, nada: !!(vb & 0x4000), sobe: !!(vb & 0x8000),
   };
 }
 // guarda um estado já aberto (c) com o lugar de m
@@ -49,7 +53,7 @@ export function fechaPacote(d, o, i, m, c) {
   d.setUint8(o, i); pos(1, m.x); pos(3, m.y); pos(5, m.z);
   d.setUint16(o + 7, Math.round((((m.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
   curto(9, m.pitch * 80); curto(10, m.vx * 2.5); curto(11, m.vz * 2.5);
-  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12) | (c.nada ? 0x4000 : 0) | (c.sobe ? 0x8000 : 0), true);
+  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w & 255); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em | (c.w & 256 ? 128 : 0)); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12) | (c.nada ? 0x4000 : 0) | (c.sobe ? 0x8000 : 0), true);
 }
 // entre dois momentos p e q: curva suave que respeita a velocidade nas pontas
 export function meio(p, q, rt, out) {
@@ -117,7 +121,7 @@ export class Sync {
     a.healing = a.reloadT = a.emote = null;
     a.onGround = false;
     const w = a.weapon;
-    if (w) { w.mag ||= WEAPONS[w.type].mag; a.ammo[WEAPONS[w.type].ammo] += WEAPONS[w.type].mag * 3; }
+    if (w) { w.mag ||= WEAPONS[w.type].mag; if (WEAPONS[w.type].ammo) a.ammo[WEAPONS[w.type].ammo] += WEAPONS[w.type].mag * 3; }
     a.items.coxinha = Math.max(a.items.coxinha, 1);
   }
 
@@ -134,7 +138,7 @@ export class Sync {
     victim.anim.hurt();
     victim.lastHurt = this.game.time;
     from.damageDealt += amount;
-    this.send('d', victim.id, from.id, r1(amount), (info.head ? 1 : 0) | (info.direct ? 2 : 0) | (info.force ? 4 : 0), info.weapon || 0, info.slow || 0);
+    this.send('d', victim.id, from.id, r1(amount), (info.head ? 1 : 0) | (info.direct ? 2 : 0) | (info.force ? 4 : 0) | (info.mata ? 8 : 0), info.weapon || 0, info.slow || 0, info.empurra || 0);
   }
 
   flush(dt) {
@@ -152,7 +156,7 @@ export class Sync {
     if (!list.length) { if (this.n % 15 === 0) this.link.vivo?.(); return; } // caído, mas ainda aqui
     const b = new Uint8Array(5 + list.length * TAM), d = new DataView(b.buffer);
     b[0] = 1;
-    d.setUint32(1, Math.max(0, Math.round(this.now() * 1000)), true);
+    d.setUint32(1, Math.max(0, Math.round((this.now() + ANTES) * 1000)), true);
     list.forEach((a, i) => this.pack(d, 5 + i * TAM, a));
     this.link.sendState(b);
   }
@@ -162,7 +166,8 @@ export class Sync {
   // ---------- chegada ----------
   readState(u8) {
     if (u8.length < 5 + TAM || u8[0] !== 1) return;
-    const d = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), t = d.getUint32(1, true) / 1000, late = this.now() - t;
+    const d = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), t = d.getUint32(1, true) / 1000 - ANTES, late = this.now() - t;
+    if (this.game.largada?.ativa && Math.abs(late) > 4) return; // o relógio acabou de ser adiantado: pacote da hora antiga
     for (let o = 5; o + TAM <= u8.length; o += TAM) {
       const a = this.game.actors[d.getUint8(o)];
       if (!a || !a.remote || !a.alive) continue;
@@ -226,7 +231,7 @@ export class Sync {
   hold(a, w, dt) {
     const k = w & 7, r = (w >> 3) & 3;
     if (k) {
-      const type = TYPES[k - 1], cur = a.slots[0];
+      const type = TYPES[k - 1 + (w & 256 ? 5 : 0)], cur = a.slots[0];
       if (!cur || a.cur !== 0 || cur.type !== type || cur.rarity !== r) { a.slots[0] = { type, rarity: r, mag: WEAPONS[type].mag }; a.cur = 0; a.refreshMesh(); a.anim.draw(); }
     } else if (a.cur >= 0) { a.cur = -1; a.refreshMesh(); }
     if (w & 32 && a.weapon) a.reloadT = Math.min(a.def.reload, (a.reloadT ?? 0) + dt); else a.reloadT = null;
@@ -256,14 +261,14 @@ export class Sync {
     g.x1?.emDia();
     if (g.rec && k !== 'd' && k !== 'r' && k !== 'B' && k !== 'f') g.rec.push(ev);
     if (k === 's') { if (a?.remote && a.alive) ghostShot(g, a, TYPES[ev[2]], _v.set(ev[3], ev[4], ev[5]).clone()); }
-    else if (k === 'j') { if (a?.remote) { a.anim.punch(); g.audio.swing(a.pos, false); } }
+    else if (k === 'j') { if (a?.remote && BRANCAS[ev[2] - 1]) golpeia(a, BRANCAS[ev[2] - 1], ev[3] | 0); else if (a?.remote) { a.anim.punch(); g.audio.swing(a.pos, false); } }
     else if (k === 'd') {
       const from = A[ev[2]];
       if (!a || a.remote || !from || !a.alive || !(ev[3] > 0)) return;
       const head = !!(ev[4] & 1), dmg = Math.min(200, ev[3]);
-      a.damage(dmg, from, { net: true, head, direct: !!(ev[4] & 2), force: !!(ev[4] & 4), weapon: ev[5] || undefined, slow: Math.min(3, ev[6] || 0) });
+      a.damage(dmg, from, { net: true, head, direct: !!(ev[4] & 2), force: !!(ev[4] & 4), mata: !!(ev[4] & 8), weapon: ev[5] || undefined, slow: Math.min(3, ev[6] || 0), empurra: Math.min(10, ev[7] || 0) });
       g.onHit(from, a, { dmg, head, point: _v.set(a.pos.x, a.pos.y + 1.2, a.pos.z) });
-      if (ev[6] && a.isPlayer) g.hud.toast('CHINELADA! Você ficou lento', '#ffb3cb');
+      if (ev[6] && a.isPlayer && !WEAPONS_NOME.has(ev[5])) g.hud.toast('CHINELADA! Você ficou lento', '#ffb3cb');
     } else if (k === 'k') {
       if (!a?.alive) return;
       const killer = A[ev[2]] || null;
@@ -277,7 +282,8 @@ export class Sync {
     else if (k === 't') g.loot.taken(ev[2], ev[3]);
     else if (k === 'i') { 
       const kind = ev[10] || 'weapon';
-      if (!g.loot.byId.has(ev[1]) && (kind === 'weapon' ? WEAPONS : kind === 'item' ? ITEMS : AMMO)[ev[2]]) g.loot.add(kind, ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], ...(ev[11] ? { queda: Math.min(40, ev[11]) } : { toss: [ev[8], ev[9], 3] }) });
+      if (!g.loot.byId.has(ev[1]) && (kind === 'weapon' ? WEAPONS : kind === 'item' ? ITEMS : AMMO)[ev[2]]) g.loot.add(kind, ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], ...(ev[11] ? { queda: Math.min(40, ev[11]) } : { toss: [ev[8], ev[9], 3] }), ...(ev[12] > 0 ? { amount: Math.min(240, ev[12] | 0) } : {}) });
+      const de = A[ev[13]]; if (de && de !== g.player && de.team === g.player.team && g.player.alive) { g.hud.toast(`${de.name} soltou ${kind === 'weapon' ? WEAPONS[ev[2]]?.name + ' ' + RARITY[ev[3] & 3].name.toLowerCase() : kind === 'item' ? ITEMS[ev[2]]?.name : AMMO[ev[2]]?.name.toLowerCase()} para o time`, '#8ff0ff'); g.audio.pickup(); }
     } else if (k === 'm') g.ev.cai(ev[1], ev[2]);
     else if (k === 'F') { const F = g.finaliza; if (!a?.remote) return; if (ev[2] < 0) { if (a.fin) F.larga(a.fin, true); } else if (A[ev[2]]?.down) F.comeca(a, A[ev[2]], true, Number(ev[3]) || 0); }
     else if (k === 'S') { const c = g.caixas.l[ev[2]]; if (c && a) { if (ev[3] < 0) g.caixas.desliga(c, a, true); else g.caixas.liga(a, c, ev[3], true); } }
@@ -290,6 +296,7 @@ export class Sync {
     else if (k === 'Z') g.chefe.cai(a || null);
     else if (k === 'E') g.x4?.acaba(ev[1], ev[2], true);
     else if (k === 'H') { const c = COMIDAS[ev[2]]; if (a?.remote && c) { a.vaiComer = [c, clamp((Number(ev[3]) || 15) / 10, 0.5, 8)]; if (a.healing && a.healing.t < 0.5) Object.assign(a.healing, { kind: c, dur: a.vaiComer[1] }); } }
+    else if (k === 'W') g.largada?.pronto(ev[1]);
     else if (k === 'R') g.x1?.marca(ev[1], ev[2], ev[3], ev[4]);
     else if (k === 'f') { if (a?.remote) g.falas.chega(a, ev[2], ev[3], ev[4], ev[5]); }
     else if (k === 'w') { if (a?.remote) g.powers.buildWall(a, ev[2], ev[3], ev[4], ev[5], ev[6]); }

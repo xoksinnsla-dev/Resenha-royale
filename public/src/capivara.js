@@ -4,7 +4,7 @@ import { Batch, propMaterial } from './assets.js';
 
 const PI = Math.PI, clamp = THREE.MathUtils.clamp;
 const _c = new THREE.Color(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
-const m4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+export const m4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 const acaso = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const mix = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
 

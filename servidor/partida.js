@@ -1,18 +1,18 @@
 // Uma partida ao vivo: repassa posições e eventos entre os aparelhos, conta quem está vivo e entrega o resultado.
 // Cada pessoa manda no próprio personagem; os bots ficam com um aparelho por vez. Se ele sumir, outro assume.
 import { DurableObject } from 'cloudflare:workers';
-import { X4, X1 } from '../public/src/regras.js';
+import { X4, X1, ILHA, temIlha } from '../public/src/regras.js';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
-const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, F: 1, S: 1, H: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
-const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x', 'g', 'v', 'Y', 'Z', 'S']); // guardados para quem reconectar
-const ILHA = new Set(['m', 'Y', 'A', 'b', 'Z']); // só de quem cuida dos bots: meteoros e chefão
+const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, F: 1, S: 1, H: 1, W: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
+const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x', 'g', 'v', 'Y', 'Z', 'S', 'W']); // guardados para quem reconectar
+const DONOILHA = new Set(['m', 'Y', 'A', 'b', 'Z']); // só de quem cuida dos bots: meteoros e chefão
 const GRACA = 8000, MUDO = 2600, MUDO_LONGO = 15000, CHEGAR = 14000;
 
 export class Partida extends DurableObject {
   async abre(d) {
     const n = d.elenco.length;
-    this.m = { ...d, t0: Date.now() + 1500, donos: d.elenco.map((e, i) => (e.h ? i : -1)), vivo: Array(n).fill(true), abates: Array(n).fill(0), seq: 0, log: [], lugar: new Map(), pago: new Set() };
+    this.m = { ...d, t0: Date.now() + 1500 + (temIlha(d.modo) ? ILHA.seg * 1000 : 0), prontos: new Set(), donos: d.elenco.map((e, i) => (e.h ? i : -1)), vivo: Array(n).fill(true), abates: Array(n).fill(0), seq: 0, log: [], lugar: new Map(), pago: new Set() };
     if (d.modo === 'x4') Object.assign(this.m, { placar: [0, 0], caiu: Array(n).fill(0), fim: null });
     if (d.modo === 'x1') Object.assign(this.m, { placar: [0, 0], caiu: Array(n).fill(0), fim: null, rd: { n: 1, ini: X1.ini, t: null } });
     this.con = new Map();   // índice -> { ws, visto, caiu }
@@ -89,7 +89,7 @@ export class Partida extends DurableObject {
       const k = ev[0], d = DONO[k];
       if (d != null && (!idx(ev[d]) || m.donos[ev[d]] !== eu)) continue;
       const ilha = Math.min(...m.donos.filter((x) => x >= 0));
-      if (ILHA.has(k) && eu !== ilha) continue;
+      if (DONOILHA.has(k) && eu !== ilha) continue;
       if (k === 'B') { if (ilha !== eu) so.set(ilha, [...(so.get(ilha) || []), ev]); continue; } // tiro no chefão: só para quem pensa por ele
       if (k === 'd' || k === 'r') { // só interessa ao dono de quem recebe
         const para = idx(ev[1]) ? m.donos[ev[1]] : -1;
@@ -100,7 +100,8 @@ export class Partida extends DurableObject {
         m.elenco.forEach((e, i) => { if (e.h && i !== eu && m.donos[i] === i && e.t === m.elenco[ev[1]].t) so.set(i, [...(so.get(i) || []), ev]); });
         continue;
       }
-      if (k === 'k' && !this.morreu(ev)) continue;
+      if (k === 'W') { m.prontos.add(ev[1]); this.adianta(); }
+      if (k === 'k' && (this.relogio() < -1 || !this.morreu(ev))) continue;
       if (k === 'v' && !this.voltou(ev)) continue;
       sai.push(ev);
       if (FICA.has(k) || (k === 'p' && ev[2]?.x != null)) m.log.push({ q: m.seq + 1, de: eu, e: ev });
@@ -109,6 +110,14 @@ export class Partida extends DurableObject {
     if (m.placar && !m.rd && sai.some((e) => e[0] === 'k')) { this.todos({ pl: m.placar }); this.tempo(); }
     for (const [i, e] of so) { const c = this.con.get(i); if (c) this.manda(c, { e }); }
     if (this.pend?.length) this.paga();
+  }
+
+  // na ilha de espera: quando todo mundo está pronto, o dirigível sai logo
+  adianta() {
+    const m = this.m;
+    if (!temIlha(m.modo) || this.relogio() > -4.5 || m.elenco.some((e, i) => e.h && m.donos[i] === i && !m.prontos.has(i))) return;
+    m.t0 = Date.now() + 3500;
+    this.todos({ o: m.donos, t: this.relogio() });
   }
 
   // ---------- vida, colocação e resultado ----------
@@ -212,7 +221,7 @@ export class Partida extends DurableObject {
     const agora = Date.now(), vivos = [...this.con].filter(([k, c]) => k !== i && c.ws && this.m.donos[k] === k).sort((a, b) => (agora - a[1].visto > 1200) - (agora - b[1].visto > 1200) || a[0] - b[0]);
     this.passa(i, vivos.length ? vivos[0][0] : -1);
     this.todos({ o: this.m.donos });
-    this.conta();
+    this.conta(); this.adianta();
   }
   vigia() {
     const m = this.m, agora = Date.now();

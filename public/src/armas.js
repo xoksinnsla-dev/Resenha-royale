@@ -20,7 +20,7 @@ const roda = (n = 18) => geo('rod' + n, () => new THREE.CylinderGeometry(1, 1, 1
 const cone = (n = 8) => geo('con' + n, () => new THREE.ConeGeometry(1, 1, n)); // ponta para cima
 const rosca = (r = 0.12) => geo('tor' + r, () => new THREE.TorusGeometry(1, r, 6, 20).rotateY(PI / 2)); // de lado
 
-class Peca {
+export class Peca {
   constructor() { this.b = new Batch(); }
   p(g, cor, ...m) { this.b.add(g, mat4(...m), cor); return this; }
   caixa(x0, y0, z0, x1, y1, z1, cor) { this.b.box(x0, y0, z0, x1, y1, z1, cor); return this; }
@@ -35,7 +35,7 @@ class Peca {
 }
 
 // corpo que segue uma curva no plano do lado da arma: caminho(t) -> [y, z], raio(t, a) e cor(t, a)
-function fuso(caminho, raio, cor, n = 16, m = 12, x = 0, kx = 1) {
+export function fuso(caminho, raio, cor, n = 16, m = 12, x = 0, kx = 1) {
   const pos = [], nrm = [], col = [], idx = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n, [y, z] = caminho(t), [y0, z0] = caminho(Math.max(0, t - 0.01)), [y1, z1] = caminho(Math.min(1, t + 0.01));
@@ -72,7 +72,7 @@ function pinta(models, tipo, claro, escuro, madeira, extra) {
   g.setAttribute('color', new THREE.BufferAttribute(novo, 3));
   return g;
 }
-function chapa(shape, esp, cor, bis = 0.006) { // contorno no lado da arma (u = z, v = y), com espessura em X
+export function chapa(shape, esp, cor, bis = 0.006) { // contorno no lado da arma (u = z, v = y), com espessura em X
   const g = new THREE.ExtrudeGeometry(shape, { depth: esp - bis * 2, bevelEnabled: bis > 0, bevelSize: bis, bevelThickness: bis, bevelSegments: 2, curveSegments: 14 });
   g.translate(0, 0, -(esp - bis * 2) / 2);
   g.applyMatrix4(_m.set(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1)); // (u, v, w) -> (w, v, u)
@@ -87,7 +87,7 @@ function chapa(shape, esp, cor, bis = 0.006) { // contorno no lado da arma (u = 
 // ------------------------------------------------------------------ materiais
 export const BRILHOS = []; // de noite o clima escurece estes
 const caps = {};
-function brilho(nome) {
+export function brilho(nome) {
   if (caps[nome]) return caps[nome];
   const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
   const g = cv.getContext('2d', { willReadFrequently: true }), im = g.createImageData(S, S), D = im.data;

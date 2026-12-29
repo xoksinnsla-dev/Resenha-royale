@@ -171,6 +171,15 @@ export class HUD {
     setTimeout(() => row.remove(), 6000);
   }
 
+  // grito de eliminação, abaixo da mira
+  grito(txt, cor, sub, combo, capa) {
+    const g = $('grito'), b = el('strong', null, txt); b.style.color = cor; g.replaceChildren(b);
+    if (sub) g.append(el('span', null, sub));
+    if (combo) { const c = el('em', null, combo[0]); c.style.background = combo[1]; g.append(c); }
+    g.className = ''; void g.offsetWidth; g.className = capa ? 'show capa' : 'show';
+    clearTimeout(this.gritoT); this.gritoT = setTimeout(() => { g.className = ''; }, 1900);
+  }
+
   hitmarker(head, kill) {
     const h = $('hitmark');
     h.className = kill ? 'kill' : head ? 'head' : '';
@@ -220,8 +229,9 @@ export class HUD {
     const out = p.alive && p.mode !== 'plane' && zone.outside(p.pos);
     this.set('outside', !out, 'hidden');
     this.gas.update(dt, out && !game.over && (p.mode === 'ground' || p.mode === 'drive' || p.mode === 'fly'));
-    this.set('ztext', zone.done ? 'Zona final' : zone.shrinking ? 'Fechando' : 'Zona fecha em');
-    this.set('ztime', zone.done ? '' : clock(Math.ceil(zone.timeLeft)));
+    const espera = game.largada?.ativa;
+    this.set('ztext', espera ? 'Dirigível sai em' : zone.done ? 'Zona final' : zone.shrinking ? 'Fechando' : 'Zona fecha em');
+    this.set('ztime', espera ? clock(Math.max(0, Math.ceil(game.largada.resta()))) : zone.done ? '' : clock(Math.ceil(zone.timeLeft)));
 
     // armas
     this.slots.forEach((b) => {
@@ -237,13 +247,13 @@ export class HUD {
         const img = b.querySelector('img');
         if (w) { img.src = game.icons[p.armas[w.type]] || game.icons[w.type]; img.alt = WEAPONS[w.type].name; }
         img.style.visibility = w ? 'visible' : 'hidden';
-        b.querySelector('em').textContent = w ? w.mag : '';
+        b.querySelector('em').textContent = w ? (WEAPONS[w.type].melee ? '' : w.mag) : '';
       }
     });
     const w = p.weapon;
     this.set('wname', w ? WEAPONS[w.type].name : 'Soco');
-    this.set('mag', w ? String(w.mag) : '∞');
-    this.set('reserve', w ? '/ ' + p.ammo[WEAPONS[w.type].ammo] : '');
+    this.set('mag', w && !WEAPONS[w.type].melee ? String(w.mag) : '∞');
+    this.set('reserve', w && !WEAPONS[w.type].melee ? '/ ' + p.ammo[WEAPONS[w.type].ammo] : '');
     this.set('nCox', String(p.items.coxinha));
     this.set('nGua', String(p.items.guarana));
     this.set('nMar', String(p.items.marmita));
@@ -298,7 +308,8 @@ export class HUD {
     let prompt = '', color = '#ffd23f';
     if (ground) {
       const n = game.loot.nearest(p.pos), fallen = game.fallen(p), presa = !fallen && game.finaliza.alvo(p), tel = !fallen && !presa && game.volta.pode(p);
-      if (fallen) { prompt = p.reviving ? 'Parar de levantar' : 'Levantar ' + fallen.name; color = '#62f08a'; }
+      if (espera) { if (game.largada.pertoDaLoja(p)) prompt = game.largada.aberta ? 'Fechar a loja' : 'Abrir a loja'; }
+      else if (fallen) { prompt = p.reviving ? 'Parar de levantar' : 'Levantar ' + fallen.name; color = '#62f08a'; }
       else if (presa) { prompt = 'Finalizar ' + presa.name; color = '#ff5d7a'; }
       else if (tel) { const q = game.volta.comigo(p); prompt = lig ? 'Parar de ligar' : `Ligar e trazer ${q.length > 1 ? 'os ' + q.length : q[0].a.name} de volta`; }
       else if (n) {
@@ -315,10 +326,10 @@ export class HUD {
       const v = game.vehicles.near(p);
       if (v) { prompt = (game.vehicles.vaga ? 'Entrar de carona ' : 'Dirigir ') + (v.kind === 'car' || v.kind === 'lanca' ? 'o ' : 'a ') + v.k.label.toLowerCase(); color = '#8ff0ff'; }
     }
-    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
+    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.endsWith(' a loja') ? 'LOJA' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
     this.equipe(p, W, H, cam);
     game.falas?.update(W, H, cam);
-    game.volta.marca(W, H, cam);
+    game.volta.marca(W, H, cam); game.largada?.nomes(W, H, cam);
     this.faro(game.pets?.marcados || [], W, H, cam);
     // lançador
     const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !p.entra && !game.over;

@@ -1,6 +1,6 @@
 // Perfil do jogador (R.P., personagens, ranque), amigos e procura de partida.
 // O mesmo lobby funciona de três jeitos: com o servidor do site, na sala ao vivo do Claude ou só neste aparelho.
-import { pedidoX1, PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
+import { compraIlha, temIlha, ILHA, pedidoX1, PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
 import { SKINS_ARMA, extrasNovos, emDia, fimDa, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso } from './passe.js';
 import { arrumaCaes, mexeCaes, bitsCaes } from './matilha.js';
 import { ServidorLink, SalaLink } from './link.js';
@@ -55,6 +55,13 @@ export class ContaLocal extends Conta {
       p.rp -= s.preco; daArma(this.ex, id);
     }
     usaArma(this.ex, s.arma, id);
+    this.salvaEx();
+    return {};
+  }
+  async ilha(m, o) {
+    const r = compraIlha(this.ex, m, o, this.perfil.rp);
+    if (r.erro) return r;
+    this.perfil.rp -= r.gasta;
     this.salvaEx();
     return {};
   }
@@ -240,7 +247,7 @@ export class ContaSala extends ContaLocal {
     for (const x of m.r) { const t = (x[4] / tam) | 0; (grupos[t] ||= []).push({ n: x[1], s: x[2], p: x[3], a: x[5] || [] }); }
     const elenco = montaElenco(grupos.filter(Boolean), { tam, modo: m.m, seed });
     let link = null;
-    if (vaga.size > 1) { try { link = new SalaLink(canal || await this.canal(m.i, !!m.z), eu, elenco); } catch { link = null; } }
+    if (vaga.size > 1) { try { link = new SalaLink(canal || await this.canal(m.i, !!m.z), eu, elenco, temIlha(m.m) ? ILHA.seg : 0); } catch { link = null; } }
     const cfg = { seed, modo: m.m, tam, eu, diff: m.f, elenco, link, ...(m.x ? { x1: pedidoX1(m.x) } : {}) };
     if (this.achou) { const f = this.achou; this.achou = null; f(cfg); } else this.emit('partida', cfg);
   }
@@ -276,6 +283,7 @@ export class ContaServidor extends Conta {
   salvaNick(nick) { return this.api('nick', { nick }); }
   arma(o) { return this.api('arma', o); }
   cao(o) { return this.api('cao', o); }
+  ilha(m, o) { return this.api('ilha', { m, ...o }); }
   feitos(f) { return this.partida ? this.api('feitos', { m: this.partida, f }) : Promise.resolve({}); }
   passe(o) { return this.api('passe', o); }
   pedeCla(o) { return this.api('cla', o); }

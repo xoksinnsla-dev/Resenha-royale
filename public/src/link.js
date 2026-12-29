@@ -93,8 +93,8 @@ const de64 = (s) => { const t = atob(s), u = new Uint8Array(t.length); for (let 
 // Na sala cada aparelho só mostra um "estado" e o último vale; por isso os eventos dos últimos segundos vão juntos, numerados.
 export class SalaLink {
   // canal: { presence(estado), onPeers(fn com [{ sameTab, d }]), leave() }
-  constructor(canal, eu, elenco) {
-    Object.assign(this, { canal, eu, elenco, base: performance.now(), anel: [], n: 0, visto: new Map(), ultimo: new Map(), some: new Map(), pend: [], others: 0, aberto: true });
+  constructor(canal, eu, elenco, espera = 0) {
+    Object.assign(this, { canal, eu, elenco, base: performance.now() + espera * 1000, nasceu: performance.now(), anel: [], n: 0, visto: new Map(), ultimo: new Map(), some: new Map(), pend: [], others: 0, aberto: true });
     this.gente = elenco.map((e, i) => (e.h ? i : -1)).filter((i) => i >= 0);
     this.presentes = new Set([eu]);
     this.recalcula();
@@ -104,6 +104,7 @@ export class SalaLink {
     this.timer = setInterval(() => this.vigia(), 1000);
   }
   now() { return (performance.now() - this.base) / 1000; }
+  get idade() { return (performance.now() - this.nasceu) / 1000; }
 
   peers(lista) {
     const agora = performance.now();
@@ -127,17 +128,17 @@ export class SalaLink {
   vigia() {
     const agora = performance.now();
     let mudou = false;
-    for (const i of [...this.presentes]) if (i !== this.eu && agora - (this.some.get(i) ?? this.base) > 5000) { this.presentes.delete(i); mudou = true; }
+    for (const i of [...this.presentes]) if (i !== this.eu && agora - (this.some.get(i) ?? this.nasceu) > 5000) { this.presentes.delete(i); mudou = true; }
     if (mudou) this.recalcula();
   }
   recalcula() {
     const dono = this.gente.find((i) => this.presentes.has(i)) ?? this.eu;
     this.owners = this.elenco.map((e, i) => (e.h && this.presentes.has(i) ? i : dono));
     // no começo ninguém falou ainda: cada pessoa continua dona de si por alguns segundos
-    if (this.now() < 8) for (const i of this.gente) this.owners[i] = i;
-    this.others = this.now() < 8 ? this.gente.length - 1 : this.presentes.size - 1;
+    if (this.idade < 8) for (const i of this.gente) this.owners[i] = i;
+    this.others = this.idade < 8 ? this.gente.length - 1 : this.presentes.size - 1;
     this.onOwners?.(this.owners);
-    if (this.now() < 8 && !this.confere) this.confere = setTimeout(() => this.recalcula(), 8200 - this.now() * 1000);
+    if (this.idade < 8 && !this.confere) this.confere = setTimeout(() => this.recalcula(), 8200 - this.idade * 1000);
   }
   pega() { const p = this.pend; this.pend = []; if (p.length) this.onEvents(p); }
 

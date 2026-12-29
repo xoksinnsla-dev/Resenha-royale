@@ -80,6 +80,7 @@ export class GameAudio {
     }
     if (bravo) this.burst(out, { t: 0.45, dur: 0.35, type: 'highpass', f0: 3400, f1: 2400, vol: 0.35 });
   }
+  mola(pos, own) { const out = this.fx(pos, own, 0.3, 34); if (!out) return; this.tone(out, { dur: 0.3, f0: 150, f1: 520, type: 'triangle', vol: 0.8, attack: 0.01 }); this.tone(out, { t: 0.04, dur: 0.22, f0: 300, f1: 900, type: 'sine', vol: 0.3 }); }
   mergulho(pos, own, k = 1) {
     const out = this.fx(pos, own, 0.2 + 0.16 * k, 50); if (!out) return;
     this.burst(out, { dur: 0.32 + 0.2 * k, type: 'bandpass', f0: 1500, f1: 260, q: 0.6, vol: 1 }); this.burst(out, { dur: 0.16, f0: 420, f1: 70, vol: 1.1 }); this.burst(out, { t: 0.14, dur: 0.5, type: 'highpass', f0: 2600, f1: 4200, vol: 0.28 });
@@ -322,6 +323,20 @@ export class GameAudio {
     if (a) this.burst(this.chain(a.p, 0.35 * a.g), { dur: 0.16, type: 'bandpass', f0: 500, f1: 1800, q: 2, vol: 1 });
   }
 
+  // lâmina cortando o ar: quanto mais pesada, mais grave
+  lamina(pos, own, tipo) {
+    const k = { faca: 1.5, soqueira: 1.1, espada: 1.05, taco: 0.75, marreta: 0.55 }[tipo] || 1, a = own ? { g: 1, p: 0 } : this.ready('lam', 0.08) && this.place(pos, 28); if (!a) return;
+    const o = this.chain(a.p, 0.5 * a.g); this.burst(o, { dur: 0.24 / Math.sqrt(k), type: 'bandpass', f0: 380 * k, f1: 1900 * k, q: 2.4, vol: 1, attack: 0.05 });
+    if (tipo === 'espada' || tipo === 'faca') this.tone(o, { t: 0.02, dur: 0.22, f0: 2300 * k, f1: 2900 * k, type: 'sine', vol: 0.09, attack: 0.03 });
+  }
+  pancada(pos, own, tipo) {
+    const a = own ? { g: 1, p: 0 } : this.place(pos, 34); if (!a) return; const o = this.chain(a.p, 0.6 * a.g), corta = tipo === 'faca' || tipo === 'espada';
+    if (tipo === 'parede') { this.burst(o, { dur: 0.09, type: 'highpass', f0: 1400, vol: 0.5 }); this.tone(o, { dur: 0.16, f0: 210, f1: 90, type: 'triangle', vol: 0.7 }); return; }
+    this.tone(o, { dur: tipo === 'marreta' ? 0.34 : 0.16, f0: tipo === 'marreta' ? 130 : 190, f1: 42, type: 'sine', vol: 1.2 }); this.burst(o, { dur: corta ? 0.13 : 0.08, type: corta ? 'bandpass' : 'lowpass', f0: corta ? 3200 : 900, f1: corta ? 1300 : 200, q: 1.2, vol: 0.9 });
+    if (tipo === 'soqueira' || tipo === 'marreta' || tipo === 'espada') for (const [f, v] of [[1780, 0.16], [2630, 0.1]]) this.tone(o, { dur: 0.26, f0: f, f1: f * 0.985, type: 'sine', vol: v });
+    if (tipo === 'taco') this.tone(o, { dur: 0.07, f0: 820, f1: 420, type: 'square', vol: 0.3 });
+  }
+
   hit(head) {
     if (!this.ready('hit', 0.04)) return;
     const out = this.chain(0, 0.35);
@@ -338,6 +353,12 @@ export class GameAudio {
     if (!this.ready()) return;
     const out = this.chain(0, 0.32);
     [659, 880, 1319].forEach((f, i) => this.tone(out, { t: i * 0.07, dur: 0.22, f0: f, type: 'triangle', vol: 0.8 }));
+  }
+  // CAPA!: panelada na cabeça
+  capa() {
+    if (!this.ready()) return;
+    const o = this.chain(0, 0.4); this.burst(o, { dur: 0.05, type: 'highpass', f0: 2600, vol: 0.8 }); this.tone(o, { dur: 0.3, f0: 150, f1: 48, type: 'sine', vol: 1 });
+    for (const [f, v, d] of [[1244, 0.5, 0.7], [1867, 0.34, 0.55], [2960, 0.22, 0.4], [4210, 0.1, 0.25]]) this.tone(o, { dur: d, f0: f, f1: f * 0.992, type: 'sine', vol: v });
   }
   // toque das falas rápidas: cada frase tem o seu
   fala(i) {

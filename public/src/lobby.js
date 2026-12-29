@@ -12,7 +12,7 @@ import { WEAPONS } from './config.js';
 import { skinMesh } from './armas.js';
 import { ARENAS } from './x4.js';
 import { SKINS_ARMA } from './passe.js';
-import { weaponMeta } from './weapons.js';
+import { weaponMeta, weaponMesh } from './weapons.js';
 import { Telas, emblema } from './telas.js';
 import { ranqueDe, nivelDe, RANQUES, TIMES, timeOk } from './regras.js';
 
@@ -53,7 +53,7 @@ export function makeImages(R, models, decals) {
   R.setSize(192, 96, false);
   const ortho = new THREE.OrthographicCamera(-0.52, 0.52, 0.26, -0.26, 0.1, 10);
   for (const type of [...Object.keys(WEAPONS), ...Object.keys(SKINS_ARMA)]) {
-    const mesh = SKINS_ARMA[type] ? skinMesh(models, type) : new THREE.Mesh(models.geometry(type), propMaterial());
+    const mesh = SKINS_ARMA[type] ? skinMesh(models, type) : weaponMesh(models, type, 0);
     const box = new THREE.Box3().setFromObject(mesh);
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const span = Math.max(size.z, size.y * 2) * 1.06;
