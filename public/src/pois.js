@@ -122,8 +122,10 @@ export function vila(B) {
   // chafariz
   const bt = B.batch(cx, cz);
   pedraFonte(bt, cx, y, cz);
-  B.col.add(cx - 3.1, y, cz - 3.1, cx + 3.1, y + 0.72, cz + 3.1);
-  B.col.add(cx - 0.6, y, cz - 0.6, cx + 0.6, y + 3.2, cz + 0.6);
+  for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2, r = 3.43, k = 0.27; B.col.add(cx + Math.cos(a) * r - k, y - 2, cz + Math.sin(a) * r - k, cx + Math.cos(a) * r + k, y + 0.79, cz + Math.sin(a) * r + k); }
+  B.col.add(cx - 0.58, y - 2, cz - 0.58, cx + 0.58, y + 3.2, cz + 0.58);
+  B.col.add(cx - 1.08, y + 2.1, cz - 1.08, cx + 1.08, y + 2.73, cz + 1.08);
+  B.fonte = { x: cx, y, z: cz };
   B.animated.push({ type: 'fountain', x: cx, y, z: cz });
   for (const [dx, dz, r] of [[0, -9, 0], [0, 9, Math.PI], [-9, 0, Math.PI / 2], [9, 0, -Math.PI / 2]]) B.prop('bench', cx + dx, y, cz + dz, r);
   for (const [dx, dz] of [[-12, -12], [12, -12], [-12, 12], [12, 12]]) {

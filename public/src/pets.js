@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { part, ball, mat } from './powers.js';
 import { fazCao, mexeCao, CAES } from './caes.js';
 import { listaCaes } from './matilha.js';
+import { espirra } from './agua.js';
+import { onda } from './ondas.js';
 import { AMMO, ITEMS, WEAPONS } from './config.js';
 
 const _v = new THREE.Vector3();
@@ -220,14 +222,18 @@ export class Pets {
         pos.z += (dz / d) * Math.min(d, speed * dt);
       }
       const w = g.world;
-      const gy = w.colliders.supportY(pos.x, pos.z, 0.2, Math.max(pos.y, p.pos.y - 3) + 0.4, 0.8, Math.max(0, w.terrain.heightAt(pos.x, pos.z)));
-      pos.y += (gy - pos.y) * Math.min(1, dt * 12);
+      const gy = w.colliders.supportY(pos.x, pos.z, 0.2, Math.max(pos.y, p.pos.y - (d < 2.4 && p.alive && !p.sobe ? 0.1 : 3)) + 0.4, 0.8, w.fundo(pos.x, pos.z)), agua = w.agua(pos.x, pos.z), alt = CAES[pet.kind].esc;
+      // na água funda o cachorro nada com a cabeça para fora
+      pet.nada = agua != null && agua - gy > 0.4 * alt;
+      const vai = pet.nada ? agua - 0.4 * alt + Math.sin(pet.t * 3) * 0.02 : gy;
+      pos.y += (vai - pos.y) * Math.min(1, dt * (Math.abs(vai - pos.y) > 1.2 ? 5 : 12));
+      if (pet.nada && (pet.rastro = (pet.rastro || 0) - dt) <= 0) { pet.rastro = 0.4; onda(pos.x, pos.z, 0.4); if (speed > 1) espirra(g, pos.x, agua, pos.z, 3, 0.6); }
       const want = alvo?.olha != null && d < 1 ? alvo.olha : pet.olha != null ? pet.olha : speed > 1.2 ? Math.atan2(dx, dz) : parado ? pet.dog.rotation.y : p.yaw;
       pet.dog.rotation.y += giro(want - pet.dog.rotation.y) * Math.min(1, dt * 9);
       pet.vel += ((speed > 1.2 ? speed : 0) - pet.vel) * Math.min(1, dt * 10);
       // dono parado há um tempo: ele senta e espera
       pet.quieto = speed > 0.4 || manda ? 0 : (pet.quieto || 0) + dt;
-      mexeCao(pet.dog, pet.t, pet.vel < 0.3 ? 0 : pet.vel, parado ? manda : alvo?.faz || (pet.quieto > 4 ? 'senta' : null));
+      mexeCao(pet.dog, pet.t, pet.nada ? Math.max(2.6, Math.min(3.4, pet.vel)) : pet.vel < 0.3 ? 0 : pet.vel, pet.nada ? null : parado ? manda : alvo?.faz || (pet.quieto > 4 ? 'senta' : null));
     }
     if (!p.isPlayer) return;
     const boost = p.alive && this.damageBoost(p) > 1;

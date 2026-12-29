@@ -80,6 +80,34 @@ export class GameAudio {
     }
     if (bravo) this.burst(out, { t: 0.45, dur: 0.35, type: 'highpass', f0: 3400, f1: 2400, vol: 0.35 });
   }
+  mergulho(pos, own, k = 1) {
+    const out = this.fx(pos, own, 0.2 + 0.16 * k, 50); if (!out) return;
+    this.burst(out, { dur: 0.32 + 0.2 * k, type: 'bandpass', f0: 1500, f1: 260, q: 0.6, vol: 1 }); this.burst(out, { dur: 0.16, f0: 420, f1: 70, vol: 1.1 }); this.burst(out, { t: 0.14, dur: 0.5, type: 'highpass', f0: 2600, f1: 4200, vol: 0.28 });
+    for (let i = 0; i < 4; i++) this.tone(out, { t: 0.18 + i * 0.07 + Math.random() * 0.03, dur: 0.06, f0: 300 + Math.random() * 300, f1: 700 + Math.random() * 500, vol: 0.16 });
+  }
+  bracada(pos, own) {
+    if (!this.ready('bracada' + (own ? 'o' : 'x'), 0.12)) return; const a = own ? { g: 1, p: 0 } : this.place(pos, 32); if (!a) return;
+    const out = this.chain(a.p, (own ? 0.15 : 0.26 * a.g)); this.burst(out, { dur: 0.26, type: 'bandpass', f0: 900 + Math.random() * 500, f1: 340, q: 0.7, vol: 1, attack: 0.04 }); this.burst(out, { t: 0.05, dur: 0.22, type: 'highpass', f0: 3000, f1: 4500, vol: 0.2 });
+  }
+  escala(pos, own) {
+    const out = this.fx(pos, own, 0.22, 30); if (!out) return;
+    this.burst(out, { dur: 0.09, type: 'bandpass', f0: 900 + Math.random() * 400, f1: 260, q: 1, vol: 1 }); this.burst(out, { t: 0.05, dur: 0.05, f0: 260, f1: 90, vol: 0.9 });
+  }
+  // crocante na coxinha, macio na marmita
+  mastiga(pos, own, croc) {
+    const out = this.fx(pos, own, 0.2, 20); if (!out) return;
+    for (let i = 0; i < (croc ? 7 : 2); i++) this.burst(out, { t: i * 0.018 + Math.random() * 0.012, dur: 0.025, type: 'bandpass', f0: (croc ? 2600 : 900) + Math.random() * 1400, f1: 700, q: 2, vol: 0.5 + Math.random() * 0.5 });
+    for (let i = 0; i < 2; i++) this.burst(out, { t: 0.2 + i * 0.17, dur: 0.05, type: 'bandpass', f0: 700, f1: 380, q: 1.5, vol: 0.35 });
+  }
+  abreLata(pos, own) {
+    const out = this.fx(pos, own, 0.26, 24); if (!out) return;
+    this.burst(out, { dur: 0.03, type: 'highpass', f0: 3600, f1: 2400, vol: 0.9 }); this.tone(out, { dur: 0.05, f0: 2100, f1: 1500, type: 'triangle', vol: 0.35 }); this.burst(out, { t: 0.03, dur: 0.42, type: 'highpass', f0: 5200, f1: 7000, vol: 0.42 });
+  }
+  gole(pos, own, canudo) {
+    const out = this.fx(pos, own, 0.24, 18); if (!out) return;
+    this.tone(out, { dur: 0.1, f0: 210, f1: 120, vol: 0.8, attack: 0.02 }); this.tone(out, { t: 0.07, dur: 0.07, f0: 150, f1: 290, vol: 0.45, attack: 0.01 });
+    if (canudo) for (let i = 0; i < 6; i++) this.burst(out, { t: 0.05 + i * 0.035, dur: 0.03, type: 'bandpass', f0: 600 + Math.random() * 900, f1: 400, q: 3, vol: 0.6 });
+  }
   // latido: um "au" curto e rouco; tom maior = cachorro menor
   latido(pos, own, tom = 1, vezes = 1) {
     const out = this.fx(pos, own, 0.42, 60);

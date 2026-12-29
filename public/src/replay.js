@@ -7,6 +7,7 @@ import { WEAPONS } from './config.js';
 import { makeHeli } from './powers.js';
 import { poseFaca } from './caido.js';
 import { VERSAO } from './regras.js';
+import { COMIDAS } from './comer.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = THREE.MathUtils.clamp, giro = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -172,7 +173,7 @@ export class Cena {
     const m = meio(p, q?.mode ? q : null, this.t, _w), c = q?.mode && this.t >= q.t ? q : p, it = a.intent;
     a.mode = c.mode; a.pos.set(m.x, m.y, m.z); a.vel.set(m.vx, m.vy, m.vz); a.yaw = m.yaw; a.pitch = m.pitch; a.hp = c.hp; a.shield = c.sh;
     a.crouching = !!(c.f & 8); it.aim = !!(c.f & 16); a.onGround = !!(c.f & 32); it.sprint = !!(c.f & 64); a.down = !!(c.f & 128);
-    Sync.prototype.hold.call(MAO, a, c.w, dt);
+    Sync.prototype.agua.call(MAO, a, c); Sync.prototype.hold.call(MAO, a, c.w, dt);
     // veículo: uma cópia do que ele dirigia
     const v = c.mode === 'drive' && c.v >= 0 ? this.game.vehicles.byId.get(c.v) : null, h = c.mode === 'heli', n = v ? c.v : h ? 'h' : null, tem = this.carros.get(a);
     // carona: o rumo do veículo vem de quem está no volante
@@ -190,6 +191,7 @@ export class Cena {
     const a = this.fant.get(e[2]), g = this.game;
     if (e[1] === 's') { if (a && a.mode !== 'dead') ghostShot(g, a, TYPES[e[3]], new THREE.Vector3(e[4], e[5], e[6])); }
     else if (e[1] === 'j') a?.anim.punch();
+    else if (e[1] === 'H' && a) { const k = COMIDAS[e[3]]; if (k) { a.vaiComer = [k, (e[4] || 15) / 10]; if (a.healing) Object.assign(a.healing, { kind: k, dur: a.vaiComer[1] }); } }
     else if (e[1] === 'F' && a) { const v = this.fant.get(e[3]); if (v && e[3] >= 0) { const f = { a, v, t: 0, yaw: e[4] }; a.fin = f; v.pego = f; a.pose = (b) => poseFaca(b, a, f); } else { if (a.fin) a.fin.v.pego = null; a.fin = null; a.pose = null; } }
     else if (e[1] === 'k' && a) {
       const k = this.fant.get(e[3]), d = k ? giro(Math.atan2(k.pos.x - a.pos.x, k.pos.z - a.pos.z) - a.face) : 9;

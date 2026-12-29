@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { HALF } from './layout.js';
 import { N, STEP } from './terrain.js';
+import { ONDAS, GLSL_ONDAS } from './ondas.js';
 
 export const SUN_DIR = new THREE.Vector3(0.48, 0.72, 0.38).normalize();
 export const HORIZON = new THREE.Color('#c9dcea');
@@ -101,12 +102,13 @@ export function makeWater(terrain, quality = 2) {
     uniforms: {
       heightTex: { value: heightTex }, time: { value: 0 }, sunDir: CEU.astro,
       luz: CEU.luz, brilho: CEU.brilho, nuvem: CEU.nuvem, ceu: CEU.meio, shallow: { value: new THREE.Color('#57e0cf') }, deep: { value: new THREE.Color('#1673c0') },
-      skyCol: { value: new THREE.Color('#bfe6ff') }, fogColor: { value: HORIZON }, fogNear: { value: 110 }, fogFar: { value: 420 },
+      skyCol: { value: new THREE.Color('#bfe6ff') }, fogColor: { value: HORIZON }, fogNear: { value: 110 }, fogFar: { value: 420 }, ondas: ONDAS,
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
       uniform sampler2D heightTex; uniform float time, fogNear, fogFar, luz, nuvem; uniform vec3 sunDir, shallow, deep, skyCol, ceu, brilho, fogColor; varying vec3 vW;
       ${NOISE_GLSL}
+      ${GLSL_ONDAS}
       void main(){
         vec2 p = vW.xz;
         vec2 uv = ((p + ${HALF.toFixed(1)}) / ${STEP.toFixed(4)} + 0.5) / ${N.toFixed(1)};
@@ -120,6 +122,7 @@ export function makeWater(terrain, quality = 2) {
         #if DETAIL
           n.x += (vn(p * 0.6 + time * 0.55) - 0.5) * 0.22 * near; n.z += (vn(p * 0.6 - time * 0.5 + 7.0) - 0.5) * 0.22 * near;
         #endif
+        vec3 mx = length(cameraPosition - vW) < 48.0 ? mexida(p) : vec3(0.0); n.xz -= mx.xy * 0.6;
         n = normalize(n);
         vec3 V = normalize(cameraPosition - vW);
         float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0);
@@ -132,7 +135,8 @@ export function makeWater(terrain, quality = 2) {
         float wob = (vn(p * 0.35 + time * 0.4) - 0.5) * 0.45;
         float band = smoothstep(0.55, 0.05, depth + wob + 0.14 * sin(time * 1.6 + p.x * 0.19 + p.y * 0.15));
         float lines = smoothstep(0.86, 0.98, sin(depth * 6.5 - time * 2.0 + wob * 4.0)) * smoothstep(1.9, 0.5, depth);
-        float foam = max(band, lines * 0.75);
+        float foam = max(max(band, lines * 0.75), min(0.9, mx.z * smoothstep(0.42, 0.8, vn(p * 9.0 + time * 0.9) * 0.55 + vn(p * 21.0 - time * 1.4) * 0.45 + mx.z * 0.22)));
+        col += luz * 0.22 * clamp(mx.x + mx.y, -0.6, 1.0);
         col = mix(col, vec3(luz), foam);
         float alpha = max(mix(0.68, 0.95, smoothstep(0.0, 3.0, depth)), foam);
         float f = smoothstep(fogNear, fogFar, length(cameraPosition - vW));

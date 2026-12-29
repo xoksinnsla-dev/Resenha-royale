@@ -125,7 +125,7 @@ export class PlayerCtl {
     it.jump = jump;
     it.crouch = input.crouch;
     if (jump && input.crouch) { input.crouch = false; it.crouch = false; it.jump = false; game.hud.syncToggles(); }
-    it.aim = input.aim && !!a.weapon;
+    it.aim = input.aim && !!a.weapon && !a.nada && !a.sobe;
     it.fire = input.fire;
     it.sprint = m.sprint && !it.aim && !it.fire && (m.y > 0.2 || input.touch);
 
@@ -151,7 +151,7 @@ export class PlayerCtl {
     it.x = it.z = 0; it.jump = it.sprint = it.crouch = false;
     for (const k of ['ability', 'wall', 'dance']) input.take(k);
     if ((input.take('troca') || jump) && !a.vehicle.seats[0]) { it.fire = it.aim = false; game.vehicles.assume(a); return; }
-    it.aim = input.aim && !!a.weapon;
+    it.aim = input.aim && !!a.weapon && !a.nada && !a.sobe;
     it.fire = input.fire && !!a.weapon;
     this.mochila(a, it, input);
     a.yaw += angleDiff(this.yaw, a.yaw) * (1 - Math.exp(-dt * 24));
@@ -325,6 +325,8 @@ export class PlayerCtl {
       }
       if (a.emote) { dist = 3.8; shoulder = 0; height = 1.2; }
     }
+    if (a.nada && a.alive && a.mode === 'ground') { height += 0.45; dist = Math.max(dist, 4.3); shoulder *= 0.4; }
+    else if (a.sobe && a.alive) { height += 0.25; dist = Math.max(dist, 4.4); shoulder *= 0.5; }
     if (a.down && a.alive) height -= 0.6;
     else if (a.crouching && a.alive) height -= 0.38;
     if (a.intent.sprint && Math.hypot(a.vel.x, a.vel.z) > 6 && !this.scoped) fov += 5;
@@ -354,6 +356,8 @@ export class PlayerCtl {
     const an = a.anim, pace = a.mode === 'ground' && a.alive && !this.scoped ? an.move * (1 - an.air) * (a.intent.aim ? 0.35 : 1) : 0;
     camera.position.y += Math.cos(an.phase * 2) * 0.012 * pace * (0.4 + an.run) - an.land * 0.05 * (a.mode === 'ground' ? 1 : 0);
     if (dist > 1.5 && a.mode === 'ground') camera.position.y += clamp(1 - this.dist / dist, 0, 1) * 0.55;
+    const linha = game.world.agua(camera.position.x, camera.position.z); // a câmera não mergulha
+    if (linha != null && camera.position.y < linha + 0.28 && camera.position.y > linha - 3) camera.position.y = linha + 0.28;
     if (this.shake > 0.001) {
       camera.position.x += (Math.random() - 0.5) * this.shake;
       camera.position.y += (Math.random() - 0.5) * this.shake;

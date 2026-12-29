@@ -5,6 +5,9 @@ import { createCharacter } from './characters.js';
 import { Animator } from './animator.js';
 import { weaponMesh, weaponMeta } from './weapons.js';
 import { engatinha, poseVitima, BOTE } from './caido.js';
+import { NADO, fisicaNado, entraNaAgua, pintaNado, poseNado, rasa, mergulho } from './agua.js';
+import { acha, comecaSubir, passoSubir, poseSubir, sobeDeLonge } from './escala.js';
+import { come, larga, COMIDAS } from './comer.js';
 import { WEAPONS, FISTS, RARITY, ITEMS, MOVE, DOWN } from './config.js';
 
 const _a = new THREE.Vector3(), _d = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _end = new THREE.Vector3(), _m = new THREE.Vector3();
@@ -44,6 +47,7 @@ export class Actor {
     this.healSel = null; // cura escolhida pelo jogador
     this.face = this.feet = 0; this.lastYaw = 0; this.pvx = this.pvz = 0; this.idleT = 0; this.turning = false; this.slowT = 0;
     this.mode = 'ground';
+    this.nada = false; this.sobe = null; this.comida = null;
     this.vehicle = null; this.seat = 0; this.entra = null; this.rumo = null; this.passo = 0;
     this.intent = { x: 0, z: 0, sprint: false, jump: false, crouch: false, aim: false, fire: false, reload: false };
     this.aimPoint = new THREE.Vector3(0, 1.4, 10);
@@ -151,19 +155,29 @@ export class Actor {
   }
 
   startHeal(kind = this.bestHeal()) {
-    if (!kind || !this.items[kind] || this.healing || (this.mode !== 'ground' && !this.carona) || !this.alive || this.down) return false;
+    if (!kind || !this.items[kind] || this.healing || (this.mode !== 'ground' && !this.carona) || !this.alive || this.down || this.nada || this.sobe) return false;
     this.healing = { kind, t: 0, dur: ITEMS[kind].time * (this.isPlayer ? this.game.pets?.cura || 1 : 1) };
     this.reloadT = null;
-    if (this.isPlayer) this.game.audio.heal(false);
+    this.game.manda('H', this.id, COMIDAS.indexOf(kind), Math.round(this.healing.dur * 10));
     return true;
   }
 
   groundAt() {
     const w = this.game.world, p = this.pos;
-    return w.colliders.supportY(p.x, p.z, MOVE.radius * 0.7, p.y, MOVE.step, w.terrain.heightAt(p.x, p.z));
+    return w.colliders.supportY(p.x, p.z, MOVE.radius * 0.7, p.y, MOVE.step, w.fundo(p.x, p.z));
+  }
+  // tenta escalar o que estiver naquela direção
+  trepa(dx, dz, max) {
+    if (this.down || this.sobe || this.locked) return false;
+    const s = acha(this, dx, dz, max);
+    if (!s) return false;
+    comecaSubir(this, s);
+    return true;
   }
 
   physics(dt) {
+    if (this.sobe) return passoSubir(this, dt);
+    if (this.nada) return fisicaNado(this, dt);
     const M = this.game.ev.mod(this), it = this.intent, w = this.game.world, p = this.pos, v = this.vel;
     this.crouching = (it.crouch || this.down) && this.onGround;
     const mult = this.isPlayer && !this.down ? this.game.pets?.corre || 1 : 1;
@@ -175,6 +189,8 @@ export class Actor {
     if (this.slowT > 0) { this.slowT -= dt; speed *= 0.6; } // peso da queda
     const fd = this.onGround ? this.game.clima.fundura(p.x, p.z) : 0;
     if (fd > 0.12) speed *= 1 - Math.min(0.3, fd * 0.55); // água na canela atrasa
+    const linha = w.agua(p.x, p.z), raso = linha != null && this.onGround ? linha - p.y : 0;
+    if (raso > 0.15) speed *= 1 - Math.min(0.55, raso * 0.52);
     let dx = it.x, dz = it.z;
     if (this.invertT > 0) { dx = -dx; dz = -dz; }
     const l = Math.hypot(dx, dz);
@@ -194,6 +210,8 @@ export class Actor {
     const k = 1 - Math.exp(-rate * dt);
     v.x += (dx * speed - v.x) * k;
     v.z += (dz * speed - v.z) * k;
+    // pular de frente para um muro escala; no ar, empurrando contra a beirada, ele agarra sozinho
+    if (this.isPlayer && !this.down && (it.jump || (!this.onGround && l > 0.35 && v.y < 2.2)) && this.trepa(l > 0.1 ? dx : Math.sin(this.yaw), l > 0.1 ? dz : Math.cos(this.yaw), it.jump ? undefined : 2.1)) return;
     if (it.jump && this.onGround && !it.crouch && !this.down) {
       v.y = MOVE.jump * M.pulo;
       this.onGround = false;
@@ -204,13 +222,14 @@ export class Actor {
     const h = this.crouching ? MOVE.crouchHeight : MOVE.height;
     const px = p.x, pz = p.z;
     w.colliders.moveXZ(p, v.x * dt, v.z * dt, MOVE.radius, h, this.onGround ? MOVE.step : 0.25);
-    if (w.terrain.heightAt(p.x, p.z) < -0.85) { p.x = px; p.z = pz; }
+    if (!this.human && w.terrain.heightAt(p.x, p.z) < -0.85 && w.terrain.heightAt(px, pz) >= -0.85) { p.x = px; p.z = pz; } // bot não entra no mar à toa
     let ny = p.y + v.y * dt;
     if (v.y > 0) {
       const c = w.colliders.ceilingY(p.x, p.z, MOVE.radius * 0.7, p.y + 0.9);
       if (ny + h > c) { ny = Math.max(p.y, c - h); v.y = 0; }
     }
-    const g = this.groundAt();
+    const g = this.groundAt(), sup = w.agua(p.x, p.z);
+    if (sup != null && g < sup - NADO.fundo && ny <= sup - NADO.fundo + 0.03) { p.y = ny; entraNaAgua(this, v.y); return; }
     if (ny <= g || (this.onGround && v.y <= 0 && ny - g < 0.45)) {
       if (this.down && !this.onGround) { v.x *= 0.45; v.z *= 0.45; this.game.effects.dust(_a.set(p.x, g + 0.05, p.z), 5); } // fim do bote: escorrega de barriga
       if (!this.onGround && v.y < -7.5) this.slowT = Math.min(0.5, -v.y * 0.035);
@@ -230,7 +249,7 @@ export class Actor {
       if (this.stepDist > this.anim.stride / 2) {
         this.stepDist = 0;
         const molhou = this.game.clima.pisa(this, sp > 5);
-        if (molhou) this.game.audio.poca(p, this.isPlayer, molhou > 1);
+        if (sup != null && rasa(this, sup, sp > 4)) { /* respingou */ } else if (molhou) this.game.audio.poca(p, this.isPlayer, molhou > 1);
         else {
           this.game.audio.step(p, this.isPlayer, this.crouching || it.aim);
           if (sp > 6 && this.isPlayer) this.game.effects.dust(_a.set(p.x, p.y + 0.05, p.z), 2);
@@ -242,6 +261,7 @@ export class Actor {
   updateWeapon(dt) {
     if (this.numsT > 0 || this.stunT > 0) return;
     if (this.down) return;
+    if (this.nada || this.sobe) { if (this.nada && this.isPlayer && this.intent.fire && !(this.avisoTiro > this.game.time)) { this.avisoTiro = this.game.time + 4; this.game.hud.toast('Nadando não dá para atirar', '#8ff0ff'); } return; }
     this.cd = Math.max(0, this.cd - dt);
     this.switchCd = Math.max(0, this.switchCd - dt);
     const w = this.weapon, def = this.def;
@@ -263,7 +283,7 @@ export class Actor {
         this.items[hl.kind]--;
         this.hp = Math.min(100, this.hp + it.heal);
         this.shield = Math.min(100, this.shield + it.shield);
-        this.healing = null;
+        this.healing = null; larga(this, true);
         this.game.effects.sparkle(this.pos, it.shield ? '#54c8ff' : '#62f08a');
         if (this.isPlayer) { this.game.audio.heal(true); this.game.feito('curas'); }
       }
@@ -350,7 +370,7 @@ export class Actor {
     this.carga = 0;
     if (!on) { this.downBy = null; this.pose = null; this.char.bones.root.position.y = 0; return; }
     if (this.vehicle && !this.remote) this.game.vehicles.exit(this);
-    this.healing = this.reloadT = this.emote = null;
+    this.healing = this.reloadT = this.emote = null; this.sobe = null;
     this.numsT = this.invertT = this.burnT = 0;
     this.intent.fire = this.intent.aim = false;
   }
@@ -366,7 +386,7 @@ export class Actor {
     this.alive = false;
     this.mode = 'dead';
     this.deadTime = 0;
-    this.healing = null;
+    this.healing = null; this.sobe = null; this.nada = false; larga(this);
     this.reloadT = null;
     this.emote = null;
     this.intent.fire = false;
@@ -400,6 +420,8 @@ export class Actor {
     this.yawRate = rate;
     this.lookYaw = 0;
     if (this.mode === 'dead') return;
+    if (this.sobe) { this.face = this.feet = this.sobe.yaw; this.turning = false; return; }
+    if (this.nada && Math.hypot(this.vel.x, this.vel.z) > 0.6) { this.face += angleDiff(Math.atan2(this.vel.x, this.vel.z), this.face) * (1 - Math.exp(-dt * 7)); this.feet = this.face; this.turning = false; return; }
     const sp = Math.hypot(this.vel.x, this.vel.z), it = this.intent;
     if (this.mode !== 'ground' || this.locked || this.emote || this.pose || this.game.victory) {
       this.face = this.feet = this.yaw; this.turning = false; return;
@@ -443,7 +465,8 @@ export class Actor {
       this.deadTime += dt;
       if (before <= 2.8 && this.deadTime > 2.8) this.game.effects.confetti(_a.set(this.pos.x, this.pos.y + 0.2, this.pos.z), 40);
       // corpo assenta no chão se morreu no ar
-      const gy = this.groundAt();
+      const gy = Math.max(this.groundAt(), (this.game.world.agua(this.pos.x, this.pos.z) ?? -99) - 0.3); // na água, boia
+      if (this.pos.y < gy && gy - this.pos.y > 0.1) this.pos.y = Math.min(gy, this.pos.y + 1.6 * dt);
       if (this.pos.y > gy) this.pos.y = Math.max(gy, this.pos.y - 9 * dt);
     }
     if (!g.visible) return;
@@ -458,22 +481,23 @@ export class Actor {
     const sp = Math.hypot(this.vel.x, this.vel.z);
     const lx = this.vel.x * c - this.vel.z * s, lz = this.vel.x * s + this.vel.z * c;
     const comGato = this.gatoT != null && this.gatoT < 2.1; // mãos ocupadas só enquanto ele pega o gato
-    const armed = w && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !comGato && (this.mode !== 'drive' || this.carona);
+    const agua = this.nada && this.mode === 'ground' && !this.pego && !this.fin, subindo = this.sobe && !agua;
+    const armed = w && !agua && !subindo && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !comGato && (this.mode !== 'drive' || this.carona);
     const ax = (this.vel.x - this.pvx) / step, az = (this.vel.z - this.pvz) / step;
     this.pvx = this.vel.x; this.pvz = this.vel.z;
     const walk = this.mode === 'ground' && !this.locked;
     // chão embaixo de cada pé: em ladeira e escada um joelho dobra mais que o outro
     let gl = 0, gr = 0;
-    if (walk && camDist < 16 && this.onGround) {
+    if (walk && camDist < 16 && this.onGround && !agua && !subindo) {
       const W = this.game.world, y = this.pos.y, h = (sx) => clamp(W.colliders.supportY(this.pos.x + c * sx, this.pos.z - s * sx, 0.05, y, 0.3, W.terrain.heightAt(this.pos.x + c * sx, this.pos.z - s * sx)) - y, -0.18, 0.2);
       gl = h(0.17); gr = h(-0.17);
     }
     this.anim.update(dt, {
       mode: this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' ? 'ground' : this.mode,
-      speed: this.mode === 'drive' ? this.passo : this.mode === 'fly' || this.mode === 'launch' ? 0 : sp,
+      speed: agua || subindo ? 0 : this.mode === 'drive' ? this.passo : this.mode === 'fly' || this.mode === 'launch' ? 0 : sp,
       dirX: sp > 0.1 && this.mode !== 'drive' ? lx / sp : 0,
       dirZ: sp > 0.1 && this.mode !== 'drive' ? lz / sp : 1,
-      onGround: this.onGround || this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch',
+      onGround: this.onGround || agua || subindo || this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch',
       vy: this.vel.y,
       crouching: this.crouching,
       sprint: this.intent.sprint && sp > 5.8 && this.game.time - this.lastShot > 0.6,
@@ -493,14 +517,19 @@ export class Actor {
       const B = this.char.bones, w = 1 - THREE.MathUtils.smoothstep(this.deadTime, 0.1, 0.7);
       B.root.position.y -= 0.33 * w; B.root.position.z += 0.1 * w; for (const S of ['L', 'R']) { B['thigh' + S].rotation.x += 0.1 * w; B['shin' + S].rotation.x += 1.4 * w; }
     }
+    if (agua) pintaNado(this, dt, camDist < 45);
     if (this.pego && this.alive) poseVitima(this.char.bones, this);
     else if (this.down) engatinha(this.char.bones, this, this.game.time, sp);
     else if (this.reviving) kneelHelp(this.char.bones, this.game.time);
+    else if (subindo) poseSubir(this.char.bones, this);
+    else if (agua) poseNado(this.char.bones, this);
     else this.pose?.(this.char.bones);
+    if (this.healing && this.alive && !this.down && !agua && !subindo) { if (this.remote) this.healing.t += dt; come(this, dt); } else if (this.comida) larga(this, this.remote && this.alive);
     if (this.emote) this.emoteTime += dt;
   }
 
   dispose() {
+    larga(this);
     this.game.root.remove(this.char.group);
     this.char.skeleton.dispose();
   }
@@ -525,8 +554,9 @@ export function rayActor(o, d, a, max) {
   const x = a.pos.x, z = a.pos.z, y = a.pos.y;
   if (a.mode === 'dead' || a.mode === 'heli') return null;
   let best = null;
+  const nk = a.nada ? a.nadaK || 0 : 0, hx = Math.sin(a.face) * 0.62 * nk, hz = Math.cos(a.face) * 0.62 * nk;
   {
-    const ox = o.x - x, oy = o.y - (y + 1.47 * cr), oz = o.z - z;
+    const ox = o.x - x - hx, oy = o.y - (y + 1.47 * cr - 0.27 * nk), oz = o.z - z - hz;
     const b = ox * d.x + oy * d.y + oz * d.z;
     const c = ox * ox + oy * oy + oz * oz - 0.29 * 0.29;
     const disc = b * b - c;

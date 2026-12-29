@@ -485,10 +485,10 @@ export class Game {
     const list = this.actors;
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
-      if (!a.alive || a.mode !== 'ground' || a.locked) continue;
+      if (!a.alive || a.mode !== 'ground' || a.locked || a.sobe) continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
-        if (!b.alive || b.mode !== 'ground' || b.locked) continue;
+        if (!b.alive || b.mode !== 'ground' || b.locked || b.sobe) continue;
         const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
         if (d2 > 0.46 || Math.abs(a.pos.y - b.pos.y) > 1.4) continue;
         const d = Math.sqrt(d2) || 0.01, push = (0.68 - d) / 2 / d;

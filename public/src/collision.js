@@ -43,10 +43,17 @@ export class Colliders {
     return out;
   }
 
+  // topo da caixa naquele ponto; telhado inclinado tem rampa: [eixo, altura em x0/z0, altura em x1/z1]
+  alto(b, x, z) {
+    const r = b.ra;
+    if (!r) return b.y1;
+    const t = r[0] === 'x' ? (x - b.x0) / (b.x1 - b.x0) : (z - b.z0) / (b.z1 - b.z0);
+    return r[1] + (r[2] - r[1]) * Math.max(0, Math.min(1, t));
+  }
   // altura do apoio sob o personagem (caixas baixas o bastante para pisar)
   supportY(x, z, r, y, step, base) {
     let g = base;
-    for (const b of this.query(x - r, z - r, x + r, z + r)) if (b.y1 <= y + step && b.y1 > g) g = b.y1;
+    for (const b of this.query(x - r, z - r, x + r, z + r)) { const h = b.ra ? this.alto(b, x, z) : b.y1; if (h <= y + step && h > g) g = h; }
     return g;
   }
   ceilingY(x, z, r, y) {
@@ -65,7 +72,7 @@ export class Colliders {
         if (axis === 0) p.x += d; else p.z += d;
         const list = this.query(p.x - r, p.z - r, p.x + r, p.z + r);
         for (const b of list) {
-          if (b.y1 <= p.y + step || b.y0 >= p.y + h) continue;
+          if ((b.ra ? this.alto(b, p.x, p.z) : b.y1) <= p.y + step || b.y0 >= p.y + h) continue;
           if (!(p.x + r > b.x0 && p.x - r < b.x1 && p.z + r > b.z0 && p.z - r < b.z1)) continue;
           if (axis === 0) {
             if (d > 0) p.x = b.x0 - r; else if (d < 0) p.x = b.x1 + r; else continue;
@@ -76,7 +83,7 @@ export class Colliders {
     }
     // saída de emergência se ainda estiver preso dentro de algo
     for (const b of this.query(p.x - r, p.z - r, p.x + r, p.z + r)) {
-      if (b.y1 <= p.y + step || b.y0 >= p.y + h) continue;
+      if ((b.ra ? this.alto(b, p.x, p.z) : b.y1) <= p.y + step || b.y0 >= p.y + h) continue;
       const px = Math.min(p.x + r - b.x0, b.x1 - (p.x - r)), pz = Math.min(p.z + r - b.z0, b.z1 - (p.z - r));
       if (px <= 0 || pz <= 0) continue;
       if (px < pz) p.x += p.x < (b.x0 + b.x1) / 2 ? -px : px;

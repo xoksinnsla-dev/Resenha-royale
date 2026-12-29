@@ -220,7 +220,7 @@ export function vive(g, a) {
   a.hp = VOLTA.vida; a.shield = 0;
   a.deadTime = 0; a.pose = null; a.emote = null; a.healing = null; a.reloadT = null; a.hurtBy = null;
   a.stunT = a.numsT = a.invertT = a.invisT = a.burnT = a.slowT = a.boostT = 0; a.zoneT = 0;
-  a.locked = false; a.acaraje = null; a.cineHold = null; a.suitT = null; a.vehicle = null;
+  a.locked = false; a.nada = false; a.sobe = null; a.acaraje = null; a.cineHold = null; a.suitT = null; a.vehicle = null;
   if (a.suit) g.powers.removeArmor(a);
   a.sync = null; a.downAt = -9; a.outT = -1;
   a.vel.set(0, 0, 0); a.intent.x = a.intent.z = 0; a.intent.fire = a.intent.aim = a.intent.jump = false;

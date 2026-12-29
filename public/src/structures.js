@@ -120,6 +120,11 @@ export class Frame {
     const a = this.w(x0, y0, z0), b = this.w(x1, y1, z1);
     this.B.col.add(a[0], a[1], a[2], b[0], b[1], b[2]);
   }
+  // faixa inclinada no eixo z local: altura ya em za e yb em zb; base é o fundo da caixa
+  rampa(x0, za, x1, zb, ya, yb, base) {
+    const a = this.w(x0, ya, za), b = this.w(x1, yb, zb), lado = Math.abs(a[2] - b[2]) > 0 && this.r % 2 === 0 ? 'z' : 'x', p = lado === 'z' ? 2 : 0, menor = a[p] < b[p];
+    this.B.col.add(a[0], this.y + base, a[2], b[0], Math.max(a[1], b[1]), b[2], { ra: [lado, menor ? a[1] : b[1], menor ? b[1] : a[1]] });
+  }
   box(x0, y0, z0, x1, y1, z1, color, { collide = false, faces = 'all' } = {}) {
     const a = this.w(x0, y0, z0), b = this.w(x1, y1, z1);
     this.B.batch(this.x, this.z).box(Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2]), Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2]), color, faces);
@@ -252,14 +257,16 @@ export function house(B, cx, cz, r, o = {}) {
 
   // telhado
   F.box(x0 + t, H - 0.03, z0 + t, x1 - t, H, z1 - t, bright('#fdf6ea', 1.9), { faces: 'b' });
-  F.collider(x0, H, z0, x1, H + 0.3, z1);
+  F.collider(x0, H, z0, x1, H + (o.style === 'flat' ? 0.22 : 0.03), z1);
   if (o.style === 'flat') {
     F.box(x0, H, z0, x1, H + 0.22, z1, '#b9b3aa');
     for (const [a, b, c, e] of [[x0 - 0.1, z0 - 0.1, x1 + 0.1, z0 + 0.14], [x0 - 0.1, z1 - 0.14, x1 + 0.1, z1 + 0.1], [x0 - 0.1, z0 + 0.14, x0 + 0.14, z1 - 0.14], [x1 - 0.14, z0 + 0.14, x1 + 0.1, z1 - 0.14]])
-      F.box(a, H + 0.1, b, c, H + 0.75, e, roof);
+      F.box(a, H + 0.1, b, c, H + 0.75, e, roof, { collide: true });
     F.box(x0 + 0.8, H + 0.22, z0 + 0.8, x0 + 2.2, H + 0.9, z0 + 1.8, '#d9d9df');
   } else {
     const rise = Math.min(w, d) * 0.3, e = 0.55, yE = H - (rise * e) / (d / 2), yR = H + rise;
+    // telhado inclinado que dá para pisar: faixas com rampa
+    for (const s of [1, -1]) for (let i = 0; i < 5; i++) { const k = i / 5, q = (i + 1) / 5, Z = z1 + e; F.rampa(x0 - e, Z * k * s, x1 + e, Z * q * s, yR + (yE - yR) * k, yR + (yE - yR) * q, i < 4 ? H : Math.min(H, yE) - 0.06); }
     const under = '#8f5f46';
     F.poly([[x0 - e, yE, z1 + e], [x1 + e, yE, z1 + e], [x1 + e, yR, 0], [x0 - e, yR, 0]], roof, under);
     F.poly([[x1 + e, yE, z0 - e], [x0 - e, yE, z0 - e], [x0 - e, yR, 0], [x1 + e, yR, 0]], roof, under);

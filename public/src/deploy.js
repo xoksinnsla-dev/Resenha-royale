@@ -1,4 +1,5 @@
 // Entrada na partida: dirigível, queda livre e paraquedas.
+import { NADO, entraNaAgua } from './agua.js';
 import * as THREE from 'three';
 import { SKINS } from './characters.js';
 import { sorteio } from './regras.js';
@@ -176,15 +177,18 @@ export class Deploy {
   land(a) {
     const w = this.game.world;
     let x = a.pos.x, z = a.pos.z;
-    for (let i = 0; i < 300 && w.terrain.heightAt(x, z) < 0.3; i++) {
+    // bot sempre desce em terra; gente pode cair no mar e sair nadando
+    for (let i = 0; i < 300 && (a.human ? Math.max(Math.abs(x), Math.abs(z)) > 316 : w.terrain.heightAt(x, z) < 0.3); i++) {
       const d = Math.hypot(x, z) || 1;
       x -= (x / d) * 1.5;
       z -= (z / d) * 1.5;
     }
     a.pos.x = x;
     a.pos.z = z;
-    a.pos.y = w.colliders.supportY(x, z, 0.25, a.pos.y + 0.5, 0.6, w.terrain.heightAt(x, z));
+    a.pos.y = w.colliders.supportY(x, z, 0.25, a.pos.y + 0.5, 0.6, w.fundo(x, z));
     w.colliders.moveXZ(a.pos, 0, 0, 0.34, 1.7, 0.55);
+    const sup = w.agua(a.pos.x, a.pos.z);
+    if (sup != null && a.pos.y < sup - NADO.fundo) { a.pos.y = sup - NADO.fundo; a.mode = 'ground'; a.vel.set(0, 0, 0); this.pack(a); entraNaAgua(a, -8); return; }
     a.mode = 'ground';
     a.vel.set(0, 0, 0);
     a.onGround = true;

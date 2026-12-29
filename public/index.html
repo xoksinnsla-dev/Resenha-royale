@@ -553,6 +553,9 @@ body.flying #bottom{display:none}
 .port #touch [data-btn="fire"]{right:16px;bottom:74px}
 .port #touch [data-btn="aim"]{right:22px;bottom:172px}
 .port #touch [data-btn="jump"]{right:110px;bottom:40px}
+#bPula b{display:none;font-size:12px;font-weight:900;letter-spacing:.2px}
+#bPula.sobe{background:rgba(255,178,36,.92);color:var(--noite)}#bPula.sobe b{display:block}#bPula.sobe svg{display:none}
+body.drive #bPula b,body.voo #bPula b,body.flying #bPula b{display:none}body.drive #bPula svg,body.voo #bPula svg,body.flying #bPula svg{display:block}
 .port #touch [data-btn="crouch"]{right:16px;bottom:8px}
 .port #touch [data-btn="reload"]{right:112px;bottom:108px}
 .port #touch [data-btn="heal"]{right:92px;bottom:178px}
@@ -828,7 +831,7 @@ body.heli #touch [data-btn="jump"]{display:none}
     <div id="joy"><i></i></div>
     <button type="button" data-btn="fire" aria-label="Atirar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5"/></svg></button>
     <button type="button" data-btn="aim" aria-label="Mirar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 5 5M11 8v6M8 11h6"/></svg></button>
-    <button type="button" data-btn="jump" aria-label="Pular"><svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M5 19l7-7 7 7"/></svg></button>
+    <button type="button" data-btn="jump" id="bPula" aria-label="Pular"><b>SUBIR</b><svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M5 19l7-7 7 7"/></svg></button>
     <button type="button" data-btn="crouch" aria-label="Agachar"><svg viewBox="0 0 24 24"><path d="m5 5 7 7 7-7M5 12l7 7 7-7"/></svg></button>
     <button type="button" data-btn="reload" aria-label="Recarregar"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v5h-5"/></svg></button>
     <button type="button" data-btn="fala" aria-label="Falas rápidas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4.5 4V16H4z"/><path d="M8 9h8M8 12h5"/></svg></button>

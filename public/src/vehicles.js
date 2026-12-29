@@ -135,7 +135,8 @@ export class Vehicles {
     let n = 0;
     for (const [kind, x, z] of game.x4 ? [] : SPOTS) {
       const s = roadSpot(x, z);
-      if (s && game.world.terrain.heightAt(s.x, s.z) > 0.5) this.add(kind, s.x, s.z, s.yaw, n);
+      const q = s && this.livre(kind, s.x, s.z, s.yaw);
+      if (q) this.add(kind, q[0], q[1], s.yaw, n);
       n++;
     }
     // mira do lançador deste jogador e o arco que mostra onde vai cair
@@ -179,6 +180,19 @@ export class Vehicles {
     return v;
   }
 
+  // vaga de verdade: no chão, sem contêiner, muro nem árvore embaixo ou em cima do veículo
+  livre(kind, x, z, yaw) {
+    const w = this.game.world, g = kind === 'car' || kind === 'lanca', L = g ? 2.5 : 1.25, W = g ? 1.35 : 0.7, s = Math.sin(yaw), c = Math.cos(yaw), cabe = (x, z) => {
+      const h = w.terrain.heightAt(x, z); if (h < 0.5) return false;
+      for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) {
+        const px = x + (s * L * i) / 4 + (c * W * j) / 2, pz = z + (c * L * i) / 4 - (s * W * j) / 2, q = w.terrain.heightAt(px, pz);
+        if (Math.abs(q - h) > 1.1 || w.colliders.query(px - 0.2, pz - 0.2, px + 0.2, pz + 0.2, []).some((b) => b.y1 > q + 0.3 && b.y0 < q + 2.4)) return false;
+      }
+      return true;
+    };
+    for (let r = 0; r <= 26; r++) for (let k = 0, n = r ? 6 + r * 3 : 1; k < n; k++) { const a = yaw + (k / n) * Math.PI * 2, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (cabe(X, Z)) return [X, Z]; }
+    return null;
+  }
   ground(x, z, y) {
     const w = this.game.world;
     return w.colliders.supportY(x, z, 0.4, y, 0.7, w.terrain.heightAt(x, z));
@@ -186,7 +200,7 @@ export class Vehicles {
 
   // veículo ao alcance com lugar para mim; o lugar fica em this.vaga
   near(a) {
-    if (a.down) return null;
+    if (a.down || a.nada || a.sobe) return null;
     let best = null, bd = 1e9;
     for (const v of this.list) {
       const d = Math.hypot(v.pos.x - a.pos.x, v.pos.z - a.pos.z);

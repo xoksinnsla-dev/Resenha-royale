@@ -17,7 +17,7 @@ function basisQuat(finger, thumb) {
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, t, n));
 }
 // orientação da mão relativa à arma = alvo * inverso(pose de descanso)
-const handQ = (side, finger, thumb) => basisQuat(finger, thumb)
+export const handQ = (side, finger, thumb) => basisQuat(finger, thumb)
   .multiply(basisQuat(V(side === 'R' ? -1 : 1, 0, 0), V(0, 0, 1)).invert());
 
 const HOLDS = {

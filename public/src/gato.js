@@ -97,7 +97,7 @@ export class Gatos {
       G.t += dt; G.rel += dt;
       if (a.gatoT != null && (a.gatoT += dt) > 2.2) { a.gatoT = null; if (a.pose === G.pose) a.pose = null; }
       if (!a.alive || g.over || (G.vida -= dt) <= 0) { this.some(a); continue; }
-      const chao = (x, z, y) => w.colliders.supportY(x, z, 0.12, y, 0.9, Math.max(0, w.terrain.heightAt(x, z)));
+      const chao = (x, z, y) => w.colliders.supportY(x, z, 0.12, y, 0.9, Math.max((w.agua(x, z) ?? -99) - 0.24, w.fundo(x, z)));
       let v = 0, colo = 0, garra = 0;
       if (G.est === 'vem') {
         const t = G.t, s = Math.sin(a.yaw), c = Math.cos(a.yaw), fx = a.pos.x + s * 0.5, fz = a.pos.z + c * 0.5, k = liso(t, 0, 0.55);

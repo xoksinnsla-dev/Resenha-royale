@@ -1,6 +1,7 @@
 // Chafariz da praça: bacias ocas de pedra e água de verdade — fundo de azulejo aparecendo, ondas, reflexo do céu, cortinas caindo, jato e respingos.
 import * as THREE from 'three';
 import { CEU } from './environment.js';
+import { ONDAS, GLSL_ONDAS } from './ondas.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
 export const FONTE = { r: 3.12, agua: 0.58, copa: 1.42, aguaCopa: 2.66, taca: 0.62, aguaTaca: 3.62, topo: 4.02, queda: 1.78 };
@@ -34,13 +35,13 @@ const FIM = `#include <fog_fragment>
 // superfície: ondas saindo de onde a água cai, fundo visto através dela e espuma na batida
 function espelho(raio, fundo, bate, miolo, centro) {
   const g = new THREE.RingGeometry(miolo, raio, 48, 1).rotateX(-Math.PI / 2);
-  const m = new THREE.ShaderMaterial({ fog: true, uniforms: uniformes({ R: { value: raio }, fundo: { value: fundo }, bate: { value: bate }, centro: { value: centro } }),
+  const m = new THREE.ShaderMaterial({ fog: true, uniforms: uniformes({ R: { value: raio }, fundo: { value: fundo }, bate: { value: bate }, centro: { value: centro }, ondas: ONDAS }),
     vertexShader: `varying vec3 vL, vW;
 #include <fog_pars_vertex>
       void main(){ vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
       }`,
-    fragmentShader: `${COMUM} uniform float R, fundo, bate, centro; varying vec3 vL, vW;
+    fragmentShader: `${COMUM} ${GLSL_ONDAS} uniform float R, fundo, bate, centro; varying vec3 vL, vW;
       #include <fog_pars_fragment>
       vec2 onda(vec2 p){ float r = length(p); vec2 d = p / max(r, 0.001); vec2 n = vec2(0.0);
         float q = r - bate, ir = 0.75 + 0.25 * sin(atan(p.y, p.x) * 9.0 + tempo * 1.3);
@@ -53,7 +54,7 @@ function espelho(raio, fundo, bate, miolo, centro) {
       float azulejo(vec2 p){ vec2 f = abs(fract(p) - 0.5); return smoothstep(0.5, 0.455, max(f.x, f.y)); }
       float caustica(vec2 p){ vec2 q = p * 1.9; float c = 0.0; for (int i = 0; i < 2; i++) { vec2 o = q + vec2(sin(tempo * 0.7 + q.y * 1.7 + float(i) * 2.1), cos(tempo * 0.6 + q.x * 1.9 - float(i))) * 0.42; float n = ruido(o * 1.7 + float(i) * 9.0); c += pow(1.0 - abs(n * 2.0 - 1.0), 7.0); q *= 1.35; } return c; }
       void main(){
-        vec2 p = vL.xz; float r = length(p); vec3 V = normalize(cameraPosition - vW); vec2 o = onda(p);
+        vec2 p = vL.xz; float r = length(p); vec3 V = normalize(cameraPosition - vW); vec3 mx = mexida(vW.xz); vec2 o = onda(p) + mx.xy * 0.62;
         vec3 n = normalize(vec3(-o.x, 1.0, -o.y));
         // o que está embaixo, entortado pela onda
         vec2 fp = p - V.xz / max(V.y, 0.28) * fundo * 0.72 - o * fundo * 0.55; float fr2 = length(fp);
@@ -73,6 +74,7 @@ function espelho(raio, fundo, bate, miolo, centro) {
         float bol = ruido(p * 15.0 + vec2(tempo * 1.7, -tempo * 1.3)) * 0.6 + ruido(p * 31.0 - tempo * 2.2) * 0.4;
         float esp = bate > 0.01 ? smoothstep(0.42, 0.78, bol + exp(-pow(abs(r - bate) * 3.6, 2.0)) * 0.55 - 0.16) * exp(-pow(abs(r - bate) * 2.1, 2.0)) : 0.0;
         esp += smoothstep(0.52, 0.8, bol + exp(-r * 5.0) * 0.5) * exp(-r * 4.5) * centro;
+        esp += mx.z * smoothstep(0.3, 0.75, bol + mx.z * 0.45);
         c = mix(c, vec3(0.93, 0.97, 1.0) * (claro * 1.05 + 0.04 + noite * 0.12), clamp(esp, 0.0, 1.0) * 0.86);
         c += smoothstep(R - 0.05, R, r) * 0.1 * claro;
         gl_FragColor = vec4(c, 1.0);
@@ -147,7 +149,7 @@ const queda = (r0, y0, vr, vy, y1, n = 14) => { const l = []; const T = (vy + Ma
 export function aguaFonte(g, leve) {
   const F = FONTE, partes = [];
   const poe = (m, y = 0) => { m.position.y = y; g.add(m); partes.push(m); return m; };
-  poe(espelho(F.r, 0.42, F.queda, 0.8, 0), F.agua);
+  poe(espelho(F.r, 0.62, F.queda, 0.8, 0), F.agua);
   poe(espelho(F.copa, 0.2, 0.74, 0.2, 0), F.aguaCopa);
   poe(espelho(F.taca, 0.1, 0, 0.1, 0.8), F.aguaTaca);
   const vq = (F.queda - F.copa - 0.1) / Math.sqrt((2 * (F.aguaCopa - F.agua + 0.05)) / 9.8);

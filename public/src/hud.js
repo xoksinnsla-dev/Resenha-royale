@@ -1,4 +1,5 @@
 // Tela de jogo: vida, armas, mapa, bússola, avisos, marcador de acerto e telas de fim.
+import { acha } from './escala.js';
 import * as THREE from 'three';
 import { WEAPONS, AMMO, ITEMS, RARITY } from './config.js';
 import { HALF, POIS } from './layout.js';
@@ -69,7 +70,7 @@ export class HUD {
     const e = $(id);
     if (prop === 'width') e.style.width = value;
     else if (prop === 'show') e.style.display = value;
-    else if (prop === 'hidden') e.classList.toggle('hidden', value);
+    else if (prop === 'hidden' || prop === 'sobe') e.classList.toggle(prop, value);
     else e[prop] = value;
   }
 
@@ -280,7 +281,7 @@ export class HUD {
     const ground = p.alive && p.mode === 'ground' && !p.down && !game.over && !p.emote;
     const aiming = p.alive && (p.mode === 'fly' || (p.carona && !!p.weapon)) && !game.over;
     this.set('scope', !ctl.scoped || !p.alive, 'hidden');
-    this.set('cross', !(ground || aiming) || ctl.scoped || this.mapOpen, 'hidden');
+    this.set('cross', !(ground || aiming) || p.nada || !!p.sobe || ctl.scoped || this.mapOpen, 'hidden');
     if (ground || p.carona) {
       const half = (cam.fov * Math.PI) / 360;
       const gap = Math.round(THREE.MathUtils.clamp((spreadFor(p) / Math.tan(half)) * (H / 2) + 3, 4, 70));
@@ -289,6 +290,9 @@ export class HUD {
       c.classList.toggle('enemy', !!ctl.onEnemy);
       c.classList.toggle('dot', !w);
     }
+
+    // de frente para algo que dá para escalar, o botão de pular avisa
+    if ((this.subT = (this.subT || 0) - 1) <= 0) { this.subT = 7; const s = ground && !p.sobe && !p.crouching && acha(p, Math.sin(p.yaw), Math.cos(p.yaw)); this.set('bPula', !!s && s.H > 0.9, 'sobe'); }
 
     // interação
     let prompt = '', color = '#ffd23f';

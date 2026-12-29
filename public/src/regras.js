@@ -1,5 +1,5 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 14;
+export const VERSAO = 15;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
 export const VAGAS_X4 = 8, X4 = { ini: 7, seg: 180, extra: 45, volta: 4, escudo: 2.2 };

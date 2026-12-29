@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import { WEAPONS, ITEMS, AMMO } from './config.js';
 import { ghostShot } from './actor.js';
+import { mergulho } from './agua.js';
+import { sobeDeLonge } from './escala.js';
+import { COMIDAS } from './comer.js';
 
 export const TYPES = Object.keys(WEAPONS);
 const MODES = ['ground', 'plane', 'skydive', 'parachute', 'drive', 'fly', 'heli', 'launch'];
@@ -30,14 +33,14 @@ export function empacota(d, o, a) {
   d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
   d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
   d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)));
-  d.setUint16(o + 17, a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0, true); // veículo e banco
+  d.setUint16(o + 17, (a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0) | (a.nada ? 0x4000 : 0) | (a.sobe ? 0x8000 : 0), true); // veículo, banco, nadando, escalando
 }
 export function abrePacote(d, o, t) {
   const f = d.getUint8(o + 12), w = d.getUint8(o + 13), vb = d.getUint16(o + 17, true);
   return {
     t, x: d.getInt16(o + 1, true) / 100, y: d.getInt16(o + 3, true) / 100, z: d.getInt16(o + 5, true) / 100,
     yaw: d.getUint16(o + 7, true) / 65535 * TAU, pitch: d.getInt8(o + 9) / 80, vx: d.getInt8(o + 10) / 2.5, vz: d.getInt8(o + 11) / 2.5,
-    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: (vb & 4095) - 1, lug: vb >> 12,
+    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: (vb & 4095) - 1, lug: (vb >> 12) & 3, nada: !!(vb & 0x4000), sobe: !!(vb & 0x8000),
   };
 }
 // guarda um estado já aberto (c) com o lugar de m
@@ -46,7 +49,7 @@ export function fechaPacote(d, o, i, m, c) {
   d.setUint8(o, i); pos(1, m.x); pos(3, m.y); pos(5, m.z);
   d.setUint16(o + 7, Math.round((((m.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
   curto(9, m.pitch * 80); curto(10, m.vx * 2.5); curto(11, m.vz * 2.5);
-  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12), true);
+  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12) | (c.nada ? 0x4000 : 0) | (c.sobe ? 0x8000 : 0), true);
 }
 // entre dois momentos p e q: curva suave que respeita a velocidade nas pontas
 export function meio(p, q, rt, out) {
@@ -206,6 +209,7 @@ export class Sync {
       a.yaw = yaw;
       a.pitch = pitch;
     }
+    this.agua(a, c);
     const it = a.intent, down = !!(c.f & 128);
     a.crouching = !!(c.f & 8); it.aim = !!(c.f & 16); a.onGround = !!(c.f & 32); it.sprint = !!(c.f & 64);
     if (a.down !== down && now - (a.downAt ?? -9) > 1.2) a.setDown(down); // o aviso de queda chega antes da posição
@@ -214,6 +218,11 @@ export class Sync {
     if (a.emote !== em && !a.cineHold && !this.game.places.has(a.team)) { a.emote = em; a.emoteTime = 0; }
   }
 
+  // entrou na água, saiu, começou ou terminou de escalar
+  agua(a, c) {
+    if (a.nada !== c.nada) { a.nada = c.nada; if (c.nada && a.game.effects) mergulho(a, a.game.world.agua(a.pos.x, a.pos.z) ?? a.pos.y + 1, 0.9); }
+    if (!!a.sobe !== c.sobe) { if (c.sobe) sobeDeLonge(a); else a.sobe = null; }
+  }
   hold(a, w, dt) {
     const k = w & 7, r = (w >> 3) & 3;
     if (k) {
@@ -221,7 +230,7 @@ export class Sync {
       if (!cur || a.cur !== 0 || cur.type !== type || cur.rarity !== r) { a.slots[0] = { type, rarity: r, mag: WEAPONS[type].mag }; a.cur = 0; a.refreshMesh(); a.anim.draw(); }
     } else if (a.cur >= 0) { a.cur = -1; a.refreshMesh(); }
     if (w & 32 && a.weapon) a.reloadT = Math.min(a.def.reload, (a.reloadT ?? 0) + dt); else a.reloadT = null;
-    a.healing = w & 64 ? a.healing || { kind: 'coxinha', t: 0, dur: 9 } : null;
+    a.healing = w & 64 ? a.healing || { kind: a.vaiComer?.[0] || 'coxinha', t: 0, dur: a.vaiComer?.[1] || 1.5 } : null;
     if (w & 128) { const who = this.game.mates(a).filter((m) => m.alive && m.down).sort((m, n) => m.pos.distanceToSquared(a.pos) - n.pos.distanceToSquared(a.pos))[0]; if (who) { a.reviving ||= { who, t: 0 }; a.reviving.t += dt; } } else a.reviving = null;
   }
 
@@ -280,6 +289,7 @@ export class Sync {
     else if (k === 'B') { if (g.chefe.dono && a) g.chefe.perde(clamp(Number(ev[2]) || 0, 0, 260), a); }
     else if (k === 'Z') g.chefe.cai(a || null);
     else if (k === 'E') g.x4?.acaba(ev[1], ev[2], true);
+    else if (k === 'H') { const c = COMIDAS[ev[2]]; if (a?.remote && c) { a.vaiComer = [c, clamp((Number(ev[3]) || 15) / 10, 0.5, 8)]; if (a.healing && a.healing.t < 0.5) Object.assign(a.healing, { kind: c, dur: a.vaiComer[1] }); } }
     else if (k === 'R') g.x1?.marca(ev[1], ev[2], ev[3], ev[4]);
     else if (k === 'f') { if (a?.remote) g.falas.chega(a, ev[2], ev[3], ev[4], ev[5]); }
     else if (k === 'w') { if (a?.remote) g.powers.buildWall(a, ev[2], ev[3], ev[4], ev[5], ev[6]); }

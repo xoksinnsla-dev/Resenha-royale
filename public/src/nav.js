@@ -38,6 +38,8 @@ export class NavGrid {
     this.heapN = new Int32Array(1 << 17);
     this.heapF = new Float32Array(1 << 17);
   }
+  // fecha um círculo para os bots (dentro da fonte)
+  fecha(x, z, r) { for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (Math.hypot(i, j) <= r) this.blocked[this.cell(x + i, z + j)] = 1; }
   cell(x, z) {
     const i = Math.max(0, Math.min(NN - 1, Math.floor(x + HALF))), j = Math.max(0, Math.min(NN - 1, Math.floor(z + HALF)));
     return j * NN + i;

@@ -389,6 +389,13 @@ export class BotBrain {
       this.decide();
     }
     const t = this.target;
+    if (a.sobe) return;
+    // o alvo subiu num contêiner ou telhado: vai atrás dele
+    if (t?.alive && a.onGround && !a.nada && t.pos.y - a.pos.y > 1.4 && (this.subirT = (this.subirT || 0) - dt) <= 0) {
+      const dx = t.pos.x - a.pos.x, dz = t.pos.z - a.pos.z, d = Math.hypot(dx, dz) || 1;
+      this.subirT = 0.9;
+      if (d < 9 && (a.trepa(dx / d, dz / d) || a.trepa(Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) : 0, Math.abs(dx) > Math.abs(dz) ? 0 : Math.sign(dz)))) return;
+    }
     let moving = false;
 
     if (this.state === 'engage' && t && t.alive) {

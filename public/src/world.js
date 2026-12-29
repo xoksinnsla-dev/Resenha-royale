@@ -7,7 +7,8 @@ import * as P from './pois.js';
 import { arrumaBaus } from './baus.js';
 import { poeOrelhoes } from './orelhoes.js';
 import { poeCaixas } from './caixas.js';
-import { aguaFonte } from './fonte.js';
+import { aguaFonte, FONTE } from './fonte.js';
+import { mexeOndas } from './ondas.js';
 import { parque, animado } from './parque.js';
 import { scatter, buildVegetation } from './vegetation.js';
 import { makeSky, makeWater, HORIZON, SUN_DIR, WIND } from './environment.js';
@@ -122,13 +123,17 @@ export async function buildWorld(models, quality, progress = () => {}) {
   const animated = makeAnimated(B.animated, group, quality);
   progress(0.85, 'Traçando as rotas dos bots…');
   await nextFrame();
-  const nav = new NavGrid(terrain, colliders);
+  const nav = new NavGrid(terrain, colliders), fonte = B.fonte;
+  nav.fecha(fonte.x, fonte.z, 3.9);
   const minimap = makeMinimap(terrain, canvas, B);
   progress(0.95, 'Quase lá…');
   await nextFrame();
 
   return {
     group, terrain, colliders, nav, minimap, sky, water,
+    // linha d'água naquele ponto (mar ou fonte) e o fundo de verdade; null fora da água
+    agua(x, z) { if (Math.abs(x - fonte.x) < 3.2 && Math.abs(z - fonte.z) < 3.2 && Math.hypot(x - fonte.x, z - fonte.z) < FONTE.r + 0.05) return fonte.y + FONTE.agua; return terrain.heightAt(x, z) < -0.03 ? 0 : null; },
+    fundo(x, z) { if (Math.abs(x - fonte.x) < 3.2 && Math.abs(z - fonte.z) < 3.2 && Math.hypot(x - fonte.x, z - fonte.z) < FONTE.r + 0.05) return fonte.y + FONTE.agua - 1.9; return terrain.heightAt(x, z); },
     loots: B.loots, chests: B.chests, plants: B.plants, club: B.sapazanaClub, postes: B.postes, casas: B.casas, nevoa: 1,
     update(t, dt, camera, view, fog) {
       const px = camera.position.x, pz = camera.position.z, high = smooth(25, 110, camera.position.y);
@@ -137,7 +142,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
       if (fog) { fog.near = far * lerp(0.3, 0.55, high) * nv * nv; fog.far = far * nv; }
       sky.position.copy(camera.position);
       sky.material.uniforms.time.value = WIND.value = t;
-      water.material.uniforms.time.value = t;
+      water.material.uniforms.time.value = t; mexeOndas(dt);
       water.material.uniforms.fogNear.value = far * lerp(0.35, 0.6, high) * nv * nv;
       water.material.uniforms.fogFar.value = far * 1.15 * nv;
       for (const m of chunks) {
