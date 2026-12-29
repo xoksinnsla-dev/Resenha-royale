@@ -457,7 +457,8 @@ export class Actor {
     const c = Math.cos(this.face), s = Math.sin(this.face);
     const sp = Math.hypot(this.vel.x, this.vel.z);
     const lx = this.vel.x * c - this.vel.z * s, lz = this.vel.x * s + this.vel.z * c;
-    const armed = w && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !(this.gatoT < 2.1) && (this.mode !== 'drive' || this.carona);
+    const comGato = this.gatoT != null && this.gatoT < 2.1; // mãos ocupadas só enquanto ele pega o gato
+    const armed = w && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !comGato && (this.mode !== 'drive' || this.carona);
     const ax = (this.vel.x - this.pvx) / step, az = (this.vel.z - this.pvz) / step;
     this.pvx = this.vel.x; this.pvz = this.vel.z;
     const walk = this.mode === 'ground' && !this.locked;
@@ -487,7 +488,7 @@ export class Actor {
       emote: this.emote,
       emoteTime: this.emoteTime,
     });
-    if (this.wmesh) this.wmesh.visible = !!(armed && (this.mode === 'ground' || this.carona) && !this.locked && !this.fin && !(this.gatoT < 2.1) && !this.acaraje && !(this.invisT > 0) && !(this.numsT > 0) && !(this.stunT > 0));
+    if (this.wmesh) this.wmesh.visible = !!(armed && (this.mode === 'ground' || this.carona) && !this.locked && !this.fin && !comGato && !this.acaraje && !(this.invisT > 0) && !(this.numsT > 0) && !(this.stunT > 0));
     if (dead && this.deJoelho) { // caiu de joelhos: não levanta para tombar
       const B = this.char.bones, w = 1 - THREE.MathUtils.smoothstep(this.deadTime, 0.1, 0.7);
       B.root.position.y -= 0.33 * w; B.root.position.z += 0.1 * w; for (const S of ['L', 'R']) { B['thigh' + S].rotation.x += 0.1 * w; B['shin' + S].rotation.x += 1.4 * w; }
