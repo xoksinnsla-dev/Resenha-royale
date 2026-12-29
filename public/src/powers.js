@@ -396,6 +396,7 @@ export class Powers {
   // ---------- habilidade ----------
   use(a, target = null) {
     if (!a.alive || a.down || a.mode !== 'ground' || a.locked || a.stunT > 0 || this.game.over) return false;
+    if (this.game.x1 && !this.game.x1.hab) { this.toast(a, 'Este X1 é sem habilidades', '#ffd1d1'); return false; }
     if (a.acaraje) return this.throwAcaraje(a, target);
     if (a.abCd > 0) { this.toast(a, `Habilidade recarregando: ${Math.ceil(a.abCd)}s`, '#ffd1d1'); return false; }
     this.extra = 0;

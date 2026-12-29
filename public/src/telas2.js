@@ -2,7 +2,8 @@
 import { CACHORROS, LEVA } from './matilha.js';
 import { SKINS_ARMA, NIVEIS, XP_NIVEL, PREMIO_MISSAO, PREMIO_TODAS, nivelPasse, premioNivel, textoMissao, temporadaDe } from './passe.js';
 import { WEAPONS } from './config.js';
-import { limpaNick, nivelDe } from './regras.js';
+import { limpaNick, nivelDe, armasX1, X1 } from './regras.js';
+import { ARENAS } from './x4.js';
 
 const $ = (id) => document.getElementById(id);
 const num = (n) => Number(n || 0).toLocaleString('pt-BR');
@@ -79,6 +80,21 @@ export function maisTelas(Telas, el, emblema) {
     },
     lojaAbas(a) { return this.abas(a, [['gente', 'Personagens', () => { this.lojaAba = 'gente'; this.l.mostraArma(null); this.l.mostraCao(null); this.loja(); }], ['armas', 'Skins de arma', () => { this.lojaAba = 'armas'; this.l.mostraCao(null); this.l.mostraArma(this.armaSel || 'ouro'); this.armas(); }],
       ['caes', 'Cachorros', () => { this.lojaAba = 'caes'; this.l.mostraArma(null); this.l.mostraCao(this.caoSel || 'caramelo'); this.caes(); }]]); },
+
+    // ---------- X1 amistoso: mapa, armas e quem chamar ----------
+    x1() {
+      const l = this.l, c = l.conta, s = l.settings.x1, armas = s.armas = armasX1(s.armas), muda = (fn) => () => { this.som(); fn(); l.onChange(); this.refaz('x1'); }, esp = l.esperaX1;
+      const mapas = el('div', { id: 'mapas', role: 'radiogroup', 'aria-label': 'Mapa' }, ...ARENAS.map((a, i) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(i === s.arena), onclick: muda(() => { s.arena = i; }) }, el('img', { src: `./assets/arenas/${i}.webp`, alt: '' }), el('span', {}, a.nome))));
+      const arm = el('div', { id: 'pegaArmas' }, ...['pistol', 'smg', 'rifle', 'shotgun', 'sniper'].map((t) => el('button', { type: 'button', 'aria-pressed': String(armas.includes(t)), onclick: () => { this.som(); if (!armas.includes(t) && armas.length >= X1.armas) return l.recado(`São ${X1.armas} armas: tire uma para trocar`); if (armas.includes(t) && armas.length < 2) return l.recado('Leve pelo menos uma arma'); s.armas = armas.includes(t) ? armas.filter((x) => x !== t) : [...armas, t]; l.onChange(); this.refaz('x1'); } }, el('img', { src: l.icons[t] || '', alt: '' }), el('span', {}, WEAPONS[t].name))));
+      const hab = el('div', { class: 'seg', 'aria-label': 'Habilidades' }, ...[[1, 'Com habilidades'], [0, 'Sem habilidades']].map(([v, t]) => el('button', { type: 'button', 'aria-pressed': String((s.hab === 0 ? 0 : 1) === v), onclick: muda(() => { s.hab = v; }) }, t)));
+      const livres = c.amigos.filter((a) => a.on), linha = (a) => this.amigosLinha(a, a.jogando ? null : el('button', { type: 'button', class: 'mini sim', disabled: !!esp, onclick: () => { this.som(); l.desafia({ id: a.id, n: a.n }); } }, 'Desafiar'));
+      const quem = esp ? el('div', { class: 'convida' }, el('span', {}, `Esperando ${esp.n} aceitar…`), el('button', { type: 'button', class: 'mini nao', onclick: () => { this.som(); l.fimEspera(true); } }, 'Cancelar'))
+        : !c.online ? el('p', { class: 'nota' }, 'Para chamar um amigo, abra o jogo online.') : livres.length ? el('div', { class: 'lista' }, ...livres.map(linha))
+          : el('div', { class: 'convida' }, el('span', {}, 'Nenhum amigo online agora'), el('button', { type: 'button', class: 'mini sim', onclick: () => { this.som(); this.abre('amigos'); } }, 'Ver amigos'));
+      this.poe(el('h4', {}, 'Mapa'), mapas, el('h4', {}, `Suas armas (${armas.length} de ${X1.armas})`), arm, hab, el('h4', {}, 'Quem você vai desafiar'), quem,
+        el('div', { class: 'convida' }, el('span', {}, 'Sem ninguém agora? Treine contra um bot'), el('button', { type: 'button', class: 'mini', disabled: !!esp, onclick: () => { this.som(); l.x1Solo(); } }, 'X1 com bot')),
+        el('p', { class: 'nota' }, `Até ${X1.max} rounds: quem fizer ${X1.vence} primeiro vence. Seu amigo escolhe as armas dele, e entre os rounds os dois podem trocar. É amistoso: não dá nem tira R.P.`));
+    },
 
     // ---------- cachorros ----------
     caes() {

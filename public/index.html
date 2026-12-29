@@ -126,6 +126,21 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .warma em{font-style:normal;font-weight:900;font-size:11px;background:var(--r);color:var(--noite);margin:3px -5px 0;padding:3px 0 4px;font-variant-numeric:tabular-nums}
 .warma[aria-checked="true"]{box-shadow:inset 0 0 0 3px var(--ouro)}
 .warma.fechado img{opacity:.85}
+#mapas{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#mapas button{position:relative;border-radius:12px;overflow:hidden;padding:0;aspect-ratio:16/9;background:var(--noite)}
+#mapas img{width:100%;height:100%;object-fit:cover;display:block}
+#mapas span{position:absolute;left:0;right:0;bottom:0;font-size:11.5px;font-weight:800;line-height:1.1;padding:12px 4px 4px;text-align:center;background:linear-gradient(transparent,rgba(15,9,34,.88))}
+#mapas button[aria-checked="true"]::after{content:'';position:absolute;inset:0;border:3px solid var(--ouro);border-radius:12px}
+#pegaArmas,#x1armas div{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+#pegaArmas button,#x1armas button{background:rgba(255,255,255,.09);border-radius:11px;padding:3px 3px 5px;font-size:10.5px;font-weight:800;line-height:1.1;opacity:.6}
+#pegaArmas img,#x1armas img{width:100%;aspect-ratio:2;object-fit:contain;display:block}
+#pegaArmas button[aria-pressed="true"],#x1armas button[aria-pressed="true"]{opacity:1;box-shadow:inset 0 0 0 3px var(--ouro);background:rgba(255,210,63,.16)}
+#x1armas{position:absolute;left:44%;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 58px);transform:translateX(-50%);width:min(360px,42%);z-index:40;background:rgba(23,17,46,.94);border-radius:14px;padding:5px 8px 8px;text-align:center;font-size:12px;font-weight:800}
+#x1armas div{margin-top:3px}#pegaArmas img,#x1armas img{filter:brightness(1.5)}
+#x1armas button{padding:4px 3px;background:rgba(255,255,255,.2);min-height:42px;display:grid;place-items:center}
+.port #x1armas{width:92%;bottom:auto;top:200px}
+body.emcena #x1armas{display:none}
+body.semhab #bAbility{display:none!important}
 #canil{display:grid;grid-template-columns:repeat(5,1fr);gap:8px 7px;padding:2px 2px 0}
 .cao{--r:#cdd5e0;background:rgba(255,255,255,.09);border-radius:12px;padding:4px 4px 0;text-align:center;font-size:11.5px;line-height:1.1;display:flex;flex-direction:column;align-items:stretch;overflow:hidden}
 .cao img{width:100%;aspect-ratio:1;object-fit:contain;background:radial-gradient(circle at 50% 48%,rgba(255,255,255,.36),transparent 70%)}
@@ -851,6 +866,7 @@ body.heli #touch [data-btn="jump"]{display:none}
     </div>
     <div id="placar"><div class="nos"><small>SEU TIME</small><b>0</b></div><strong>3:00</strong><div class="eles"><small>RIVAIS</small><b>0</b></div></div>
     <div id="voltando" class="hidden"></div>
+
     <div id="chefeBar" class="hidden"><b>CAPIVARÃO</b><p><i></i></p></div>
     <canvas id="compass" width="600" height="44"></canvas>
     <div id="topright">
@@ -914,6 +930,7 @@ body.heli #touch [data-btn="jump"]{display:none}
       <button type="button" id="repVel" aria-label="Velocidade">1×</button><button type="button" id="repCam">Livre</button><button type="button" id="repJog">Play da partida</button></div>
   </div>
 
+  <div id="x1armas" class="hidden"><b>Suas armas: toque para trocar</b><div></div></div>
   <div id="end" class="hidden">
     <div class="box">
       <div id="endPlace">#1</div>
@@ -964,7 +981,7 @@ body.heli #touch [data-btn="jump"]{display:none}
         <div class="seg" id="diff" aria-label="Dificuldade dos bots"><button type="button" data-d="facil">Fácil</button><button type="button" data-d="medio">Médio</button><button type="button" data-d="dificil">Difícil</button></div>
       </div>
       <div class="seg" id="times" aria-label="Tamanho do time"><button type="button" data-tam="1">Solo</button><button type="button" data-tam="2">Duo</button><button type="button" data-tam="3">Trio</button><button type="button" data-tam="4">Squad</button></div>
-      <div class="seg" id="modos" aria-label="Modo de jogo"><button type="button" data-modo="casual">Casual</button><button type="button" data-modo="ranqueada">Ranqueada</button><button type="button" data-modo="x4">4x4</button><button type="button" data-modo="treino">Treino</button></div>
+      <div class="seg" id="modos" aria-label="Modo de jogo"><button type="button" data-modo="casual">Casual</button><button type="button" data-modo="ranqueada">Ranqueada</button><button type="button" data-modo="x4">4x4</button><button type="button" data-modo="x1">X1</button><button type="button" data-modo="treino">Treino</button></div>
       <p id="modoTxt"></p>
       <button type="button" class="big" id="play">JOGAR</button>
       <p id="rede"></p>

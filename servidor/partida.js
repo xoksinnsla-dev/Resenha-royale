@@ -1,7 +1,7 @@
 // Uma partida ao vivo: repassa posições e eventos entre os aparelhos, conta quem está vivo e entrega o resultado.
 // Cada pessoa manda no próprio personagem; os bots ficam com um aparelho por vez. Se ele sumir, outro assume.
 import { DurableObject } from 'cloudflare:workers';
-import { X4 } from '../public/src/regras.js';
+import { X4, X1 } from '../public/src/regras.js';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
 const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, F: 1, S: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
@@ -14,6 +14,7 @@ export class Partida extends DurableObject {
     const n = d.elenco.length;
     this.m = { ...d, t0: Date.now() + 1500, donos: d.elenco.map((e, i) => (e.h ? i : -1)), vivo: Array(n).fill(true), abates: Array(n).fill(0), seq: 0, log: [], lugar: new Map(), pago: new Set() };
     if (d.modo === 'x4') Object.assign(this.m, { placar: [0, 0], caiu: Array(n).fill(0), fim: null });
+    if (d.modo === 'x1') Object.assign(this.m, { placar: [0, 0], caiu: Array(n).fill(0), fim: null, rd: { n: 1, ini: X1.ini, t: null } });
     this.con = new Map();   // índice -> { ws, visto, caiu }
     this.caixa = [];
     this.passa(-1, d.elenco.findIndex((e) => e.h));
@@ -105,7 +106,7 @@ export class Partida extends DurableObject {
       if (FICA.has(k) || (k === 'p' && ev[2]?.x != null)) m.log.push({ q: m.seq + 1, de: eu, e: ev });
     }
     if (sai.length) { m.seq++; this.todos({ q: m.seq, e: sai }, eu); }
-    if (m.placar && sai.some((e) => e[0] === 'k')) { this.todos({ pl: m.placar }); this.tempo(); }
+    if (m.placar && !m.rd && sai.some((e) => e[0] === 'k')) { this.todos({ pl: m.placar }); this.tempo(); }
     for (const [i, e] of so) { const c = this.con.get(i); if (c) this.manda(c, { e }); }
     if (this.pend?.length) this.paga();
   }
@@ -115,6 +116,11 @@ export class Partida extends DurableObject {
   morreu(ev) {
     const m = this.m, v = ev[1], k = ev[2];
     if (!m.vivo[v]) return false;
+    if (m.rd) { // X1: só vale durante o round; espera um instante para ver se os dois caem juntos
+      if (m.fim || m.rd.fechado || this.relogio() < m.rd.ini - 0.3) return false;
+      m.vivo[v] = false; m.rd.t ||= setTimeout(() => this.round(), X1.janela * 1000);
+      return true;
+    }
     m.vivo[v] = false;
     if (Number.isInteger(k) && m.elenco[k] && m.elenco[k].t !== m.elenco[v].t) m.abates[k]++;
     if (m.placar) { m.caiu[v] = Date.now(); if (!m.fim) m.placar[1 - m.elenco[v].t]++; return !m.fim; } // 4x4: ponto para o outro time
@@ -126,16 +132,38 @@ export class Partida extends DurableObject {
   // alguém voltou: no 4x4 é o próprio, depois da espera; no resto, é o time que traz pelo orelhão
   voltou(ev) {
     const m = this.m, [, a, b] = ev;
-    if (!Number.isInteger(b) || !m.elenco[b] || m.vivo[b] || m.fim) return false;
+    if (m.rd || !Number.isInteger(b) || !m.elenco[b] || m.vivo[b] || m.fim) return false;
     if (m.placar) { if (a !== b || Date.now() - m.caiu[b] < X4.volta * 1000 - 900) return false; }
     else if (a === b || !m.vivo[a] || m.elenco[a].t !== m.elenco[b].t || m.lugar.size && m.lugar.has(m.elenco[b].t)) return false;
     m.vivo[b] = true;
     return true;
   }
+  // X1: conta o ponto e marca a hora do próximo round, ou acaba
+  round() {
+    const m = this.m;
+    if (!m || m.fim) return;
+    const [a, b] = [0, 1].map((t) => m.vivo.some((v, i) => v && m.elenco[i].t === t));
+    if (a !== b) m.placar[a ? 0 : 1]++;
+    const n = m.rd.n + 1;
+    if (Math.max(...m.placar) >= X1.vence || n > X1.max) return this.acabaX1();
+    m.rd = { n, ini: Math.round((this.relogio() + X1.pausa) * 100) / 100, t: null };
+    m.vivo.fill(true);
+    const e = ['R', n, m.rd.ini, ...m.placar];
+    m.seq++; m.log.push({ q: m.seq, de: -1, e });
+    this.todos({ q: m.seq, e: [e] });
+  }
+  acabaX1() {
+    const m = this.m;
+    clearTimeout(m.rd.t);
+    m.fim = [...m.placar];
+    this.todos({ f: m.fim });
+    // amistoso não paga nada; os dois já ficam livres para a revanche
+    m.elenco.forEach((e) => this.hub().livre(e.uid, m.id).catch(() => {}));
+  }
   // relógio do 4x4: 3 minutos e, no empate, morte súbita
   tempo() {
     const m = this.m;
-    if (!m?.placar || m.fim) return;
+    if (!m?.placar || m.fim || m.rd) return;
     const c = this.relogio() - X4.ini - X4.seg, [a, b] = m.placar;
     if (c < 0 || (a === b && c < X4.extra)) return;
     m.fim = [a, b];
@@ -165,6 +193,11 @@ export class Partida extends DurableObject {
     this.con.delete(i);
     try { c?.ws?.close(1000); } catch { /* já fechou */ }
     if (m.donos[i] !== i) return;
+    if (m.rd) { // X1: quem sai entrega a vitória
+      if (!m.fim) { const o = 1 - m.elenco[i].t; m.placar[o] = Math.max(m.placar[o], X1.vence); this.acabaX1(); }
+      this.hub().livre(m.elenco[i].uid, m.id).catch(() => {});
+      return this.herda(i);
+    }
     // largou antes do fim: vale a colocação de agora (se morreu e alguém do time é gente, espera o time terminar)
     const par = m.elenco.some((e, k) => k !== i && e.h && e.t === m.elenco[i].t && m.donos[k] === k);
     if (!veio) m.pago.add(i);

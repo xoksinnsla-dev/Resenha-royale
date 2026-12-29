@@ -10,6 +10,7 @@ import { fazCao, mexeCao, CAES } from './caes.js';
 import { listaCaes, CACHORROS } from './matilha.js';
 import { WEAPONS } from './config.js';
 import { skinMesh } from './armas.js';
+import { ARENAS } from './x4.js';
 import { SKINS_ARMA } from './passe.js';
 import { weaponMeta } from './weapons.js';
 import { Telas, emblema } from './telas.js';
@@ -86,6 +87,7 @@ const MODOS = {
   casual: 'Vença e ganhe R.P. para comprar personagens',
   ranqueada: 'Suba de Bronze até Resenhudo',
   x4: '3 minutos na arena, morreu volta: +50 R.P.',
+  x1: 'Chame um amigo: mapa e armas à sua escolha, 5 rounds vencem',
   treino: 'Só bots, todos os personagens liberados, sem prêmio',
 };
 
@@ -109,10 +111,12 @@ export class Lobby {
   setConta(conta) {
     this.conta = conta;
     conta.on('muda', () => this.paint());
-    conta.on('amigos', () => { this.paint(); this.telas.refaz('amigos', 'top'); });
+    conta.on('amigos', () => { this.paint(); this.telas.refaz('amigos', 'top', 'x1'); });
     conta.on('erro', (x) => this.recado(x));
     conta.on('fila', (f) => this.fila(f));
     conta.on('convite', (c) => this.convite(c));
+    conta.on('x1', (c) => this.chamadoX1(c));
+    conta.on('x1nao', (n) => { this.fimEspera(); this.recado(n || 'Seu amigo não quis o X1 agora'); });
     conta.on('partida', (cfg) => { if (this.active) this.onPlay(cfg); else cfg.link?.close(); });
     if (this.ready) { this.view(conta.perfil.skin, false); this.paint(); this.telas.refaz(); }
   }
@@ -164,6 +168,7 @@ export class Lobby {
   async play(skin = null) {
     const s = this.settings, c = this.conta, tam = s.modo === 'x4' ? 4 : s.tam;
     if (this.waiting) return;
+    if (s.modo === 'x1' && !skin) return this.telas.abre('x1');
     if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
     if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam, bots: Math.min(23, s.bots) }));
     if (tam > 1 && c.grupo && !c.grupo.sou) return this.recado('Quem montou o time é que começa a partida');
@@ -190,6 +195,7 @@ export class Lobby {
   }
   convite(c) {
     const e = $('convite');
+    e.querySelector('.sim').textContent = 'Entrar'; e.querySelector('.nao').textContent = 'Agora não';
     e.querySelector('span').textContent = `${c.n} te chamou pro time`;
     e.classList.remove('hidden');
     const [sim, nao] = e.querySelectorAll('button'), fim = () => e.classList.add('hidden');
@@ -199,6 +205,27 @@ export class Lobby {
     this.conviteT = setTimeout(fim, 20000);
     if (this.active) this.audio.pickup();
   }
+  // ---------- X1 amistoso ----------
+  x1Solo() { this.telas.abre(null); this.ultimoX1 = null; this.onPlay(this.conta.soloX1(this.settings.x1, this.settings.difficulty)); }
+  desafia(a) {
+    this.ultimoX1 = a; this.esperaX1 = a;
+    this.conta.desafia(a.id, this.settings.x1);
+    clearTimeout(this.x1T); this.x1T = setTimeout(() => { if (this.esperaX1) { this.fimEspera(); this.recado(`${a.n} não respondeu`); } }, 60000);
+    this.telas.refaz('x1');
+  }
+  fimEspera(avisa) { clearTimeout(this.x1T); if (this.esperaX1 && avisa) this.conta.desisteX1?.(this.esperaX1.id); this.esperaX1 = null; this.telas.refaz('x1'); }
+  revanche() { if (!this.ultimoX1) return this.x1Solo(); this.settings.modo = 'x1'; this.telas.abre('x1'); this.desafia(this.ultimoX1); }
+  chamadoX1(c) {
+    const e = $('convite'), [sim, nao] = e.querySelectorAll('button'), fim = () => e.classList.add('hidden');
+    e.querySelector('span').textContent = `${c.n} te chamou pro X1 · ${ARENAS[c.arena]?.nome || 'Arena'}${c.hab ? '' : ' · sem habilidades'}`;
+    sim.textContent = 'Aceitar'; nao.textContent = 'Recusar';
+    e.classList.remove('hidden');
+    sim.onclick = () => { fim(); this.ultimoX1 = { id: c.id, n: c.n }; this.conta.aceitaX1(c); };
+    nao.onclick = () => { fim(); this.conta.recusaX1(c); };
+    clearTimeout(this.conviteT); this.conviteT = setTimeout(fim, 60000);
+    if (this.active) this.audio.warn(); 
+  }
+
   recado(x) {
     const e = $('recado');
     e.textContent = x;
@@ -229,14 +256,15 @@ export class Lobby {
     $('nAmigos').textContent = ped;
     $('nAmigos').classList.toggle('hidden', !ped);
     $('treino').classList.toggle('hidden', s.modo !== 'treino');
-    $('times').classList.toggle('hidden', s.modo === 'x4'); // 4x4 é sempre time de quatro
+    $('times').classList.toggle('hidden', s.modo === 'x4' || s.modo === 'x1');
+    $('play').textContent = s.modo === 'x1' ? 'MONTAR X1' : 'JOGAR'; // 4x4 é sempre time de quatro
     const tam = s.modo === 'x4' ? 4 : s.tam;
     $('modoTxt').textContent = MODOS[s.modo];
     const d = $('dupla'), time = c.grupo?.membros.filter((m) => !m.eu) || [];
     // entrou mais gente: o modo acompanha o tamanho do time
     if (c.grupo && time.length !== this.eramos) { if (time.length + 1 > s.tam) { s.tam = timeOk(time.length + 1); this.onChange(); this.pintaTimes(); } }
     this.eramos = time.length;
-    d.classList.toggle('hidden', tam < 2 || s.modo === 'treino' || !c.online);
+    d.classList.toggle('hidden', tam < 2 || s.modo === 'treino' || s.modo === 'x1' || !c.online);
     d.classList.toggle('ok', !!time.length);
     d.querySelector('div').replaceChildren(...(time.length ? time : [null]).map((m) => { const i = document.createElement('img'); i.alt = ''; if (m) i.src = this.portraits[m.s] || ''; else i.style.visibility = 'hidden'; return i; }));
     const falta = tam - 1 - time.length;
@@ -247,7 +275,7 @@ export class Lobby {
     const np = c.prontos().length;
     $('nPasse').textContent = np;
     $('nPasse').classList.toggle('hidden', !np);
-    this.telas.refaz('loja', 'ranque', 'conta', 'passe');
+    this.telas.refaz('loja', 'ranque', 'conta', 'passe', 'x1');
     if (this.telas.aberta === 'amigos' && this.telas.amigosAba === 'cla' && !this.telas.criaCla && c.cla?.id !== this.telas.claMeu?.id) this.telas.cla(true);
   }
 
@@ -350,7 +378,7 @@ export class Lobby {
   }
 
   hide() {
-    this.active = false;
+    this.active = false; clearTimeout(this.x1T); this.esperaX1 = null; $('convite').classList.add('hidden');
     this.telas.abre(null);
     $('pix').classList.add('hidden');
     $('lobby').classList.add('hidden');

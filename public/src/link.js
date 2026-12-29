@@ -110,7 +110,7 @@ export class SalaLink {
     for (const p of lista) {
       const d = p.d;
       if (!d || p.sameTab || d.i === this.eu || !this.gente.includes(d.i)) continue;
-      const marca = d.b + '|' + (d.e?.length ? d.e[d.e.length - 1][0] : '');
+      const marca = d.b + '|' + (d.e?.length ? d.e[d.e.length - 1][0] : '') + '|' + (d.z || 0);
       if (this.ultimo.get(d.i) !== marca) { this.ultimo.set(d.i, marca); this.some.set(d.i, agora); }
       else continue;
       if (!this.presentes.has(d.i)) { this.presentes.add(d.i); this.recalcula(); }
@@ -146,8 +146,9 @@ export class SalaLink {
     this.anel = this.anel.filter((x) => agora - x[2] < 3);
     while (this.anel.length && JSON.stringify(this.anel).length > 1900) { const i = this.anel.findIndex((x) => SOLTOS.has(x[1][0])); this.anel.splice(i < 0 ? 0 : i, 1); }
     if (b) this.b = b64(b);
-    this.canal.presence({ i: this.eu, b: this.b || '', e: this.anel.map((x) => [x[0], x[1]]) });
+    this.canal.presence({ i: this.eu, b: this.b || '', e: this.anel.map((x) => [x[0], x[1]]), z: this.z || 0 });
   }
+  vivo() { if (this.aberto) { this.z = (this.z || 0) + 1; this.b = ''; this.envia(); } }
   sendState(b) { if (this.aberto) this.envia(b); }
   sendEvents(list) {
     if (!this.aberto) return;

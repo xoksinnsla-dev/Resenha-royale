@@ -302,6 +302,7 @@ export class Actor {
   }
 
   damage(amount, from, info = {}) {
+    if (this.game.x1 && !this.game.x1.vale && !this.remote) return 0; // entre um round e outro ninguém se machuca
     if (this.protT > 0 && !info.zone && !this.remote) return 0; // acabou de voltar no 4x4
     if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force && this.suitT == null) || this.game.ev.imortal(this)) return 0;
     if (from && from !== this && from.team === this.team && !info.zone) return 0; // sem fogo amigo

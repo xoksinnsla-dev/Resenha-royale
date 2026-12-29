@@ -146,7 +146,7 @@ export class Sync {
       if (a.remote || !a.alive) continue;
       if (a.isPlayer || this.n % (this.watched(a, 90) ? 2 : 5) === a.id % (this.watched(a, 90) ? 2 : 5)) list.push(a);
     }
-    if (!list.length) return;
+    if (!list.length) { if (this.n % 15 === 0) this.link.vivo?.(); return; } // caído, mas ainda aqui
     const b = new Uint8Array(5 + list.length * TAM), d = new DataView(b.buffer);
     b[0] = 1;
     d.setUint32(1, Math.max(0, Math.round(this.now() * 1000)), true);
@@ -244,6 +244,7 @@ export class Sync {
 
   apply(ev) {
     const g = this.game, A = g.actors, a = A[ev[1]], [k] = ev;
+    g.x1?.emDia();
     if (g.rec && k !== 'd' && k !== 'r' && k !== 'B' && k !== 'f') g.rec.push(ev);
     if (k === 's') { if (a?.remote && a.alive) ghostShot(g, a, TYPES[ev[2]], _v.set(ev[3], ev[4], ev[5]).clone()); }
     else if (k === 'j') { if (a?.remote) { a.anim.punch(); g.audio.swing(a.pos, false); } }
@@ -279,6 +280,7 @@ export class Sync {
     else if (k === 'B') { if (g.chefe.dono && a) g.chefe.perde(clamp(Number(ev[2]) || 0, 0, 260), a); }
     else if (k === 'Z') g.chefe.cai(a || null);
     else if (k === 'E') g.x4?.acaba(ev[1], ev[2], true);
+    else if (k === 'R') g.x1?.marca(ev[1], ev[2], ev[3], ev[4]);
     else if (k === 'f') { if (a?.remote) g.falas.chega(a, ev[2], ev[3], ev[4], ev[5]); }
     else if (k === 'w') { if (a?.remote) g.powers.buildWall(a, ev[2], ev[3], ev[4], ev[5], ev[6]); }
     else if (k === 'h') { const w = g.powers.walls.find((x) => x.id === ev[1]); if (w) g.powers.hitWall(w, ev[2], true); }

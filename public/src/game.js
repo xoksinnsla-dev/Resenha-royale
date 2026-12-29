@@ -23,6 +23,7 @@ import { Vehicles } from './vehicles.js';
 import { Chefe } from './chefe.js';
 import { Volta } from './volta.js';
 import { Quatro } from './x4.js';
+import { UmX1 } from './x1.js';
 import { Gravador, Cena, Reprodutor, CamReplay, melhorJogada } from './replay.js';
 
 const _p = new THREE.Vector3();
@@ -65,7 +66,8 @@ export class Game {
     this.bots = [];
     this.brains = new Map();
     this.effects = new Effects(this.root, this.world.terrain);
-    this.x4 = cfg.modo === 'x4' ? new Quatro(this) : null;
+    this.x1 = cfg.modo === 'x1' ? new UmX1(this, cfg) : null; // o X1 usa a arena do 4x4
+    this.x4 = cfg.modo === 'x4' ? new Quatro(this) : this.x1;
     this.loot = new Loot(this);
     this.zone = new Zone(this);
     this.x4?.zona(this.zone);
@@ -155,7 +157,7 @@ export class Game {
 
   // conta para missões e passe; avisa quando uma missão do dia completa
   feito(k, n = 1) {
-    if (!(n > 0) || this.modo === 'treino' || this.replay) return;
+    if (!(n > 0) || this.modo === 'treino' || this.x1 || this.replay) return;
     const antes = this.fe[k] || 0, m = this.missoes.findIndex((x) => x.k === k);
     this.fe[k] = antes + n;
     if (m < 0) return;
@@ -309,7 +311,7 @@ export class Game {
       if (info.head) this.feito('cabeca');
       if (victim.pos.distanceTo(p.pos) > 50) this.feito('longe');
       this.audio.kill();
-      this.hud.banner('ELIMINOU ' + victim.name.toUpperCase(), this.x4 ? `${this.x4.placar[p.team]} × ${this.x4.placar[1 - p.team]}` : this.teams > 1 ? (this.duo ? `Restam ${this.teams} ${NOME_TIMES[this.tam]}` : `Restam ${this.alive} na resenha`) : '', '#ff5d7a', 1.8);
+      this.hud.banner('ELIMINOU ' + victim.name.toUpperCase(), this.x1 ? '' : this.x4 ? `${this.x4.placar[p.team]} × ${this.x4.placar[1 - p.team]}` : this.teams > 1 ? (this.duo ? `Restam ${this.teams} ${NOME_TIMES[this.tam]}` : `Restam ${this.alive} na resenha`) : '', '#ff5d7a', 1.8);
     }
     if (victim === p) {
       this.deathBy = killer ? `Eliminado por ${killer.name}` + (info.weapon ? ` (${info.weapon})` : '') : /meteoro/.test(info.weapon || '') ? 'Um meteoro te acertou' : 'A tempestade te pegou';

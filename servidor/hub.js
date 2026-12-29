@@ -1,7 +1,7 @@
 // Contas, amigos, dupla, fila e prêmios. Uma única "mesa" para o site inteiro, com banco próprio.
 import { DurableObject } from 'cloudflare:workers';
 import { Extras } from './extras.js';
-import { PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
+import { pedidoX1, PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
 
 const DIA = 86400e3, ANO = 365 * DIA;
 const json = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
@@ -337,6 +337,29 @@ export class Hub extends Extras(DurableObject) {
       this.poe(id, { g, l: false });
       return this.mandaGrupo(g);
     }
+    // X1 amistoso: um chama, o outro aceita (ou chama de volta) e a partida abre na hora
+    if (m.t === 'x1') {
+      const b = String(m.id), o = this.att(b), ban = this.banido(id), nao = (x) => this.manda(id, { t: 'x1nao', x });
+      if (ban) return nao(this.textoBan(ban));
+      if (!saoAmigos(b)) return nao('Adicione como amigo primeiro');
+      if (!o) return nao('Seu amigo saiu do jogo');
+      if (o.m) return nao('Seu amigo está numa partida');
+      const la = (this.desafios ||= new Map()).get(b + id);
+      if (la && Date.now() - la.q < 90e3) return this.abreX1(b, id, la);
+      this.desafios.set(id + b, { ...pedidoX1(m), q: Date.now() });
+      if (this.desafios.size > 2000) this.desafios.clear();
+      return this.manda(b, { t: 'x1', de: { id, n: this.nomeCom(eu) }, ...pedidoX1(m) });
+    }
+    if (m.t === 'x1sai') return this.desafios?.delete(id + String(m.id));
+    if (m.t === 'x1nao') { const a = String(m.id); if (this.desafios?.delete(a + id)) this.manda(a, { t: 'x1nao', x: `${eu.nick} não quis o X1 agora` }); return; }
+    if (m.t === 'x1sim') {
+      const a = String(m.id), d = this.desafios?.get(a + id), o = this.att(a);
+      if (!d || Date.now() - d.q > 90e3) return aviso('Esse desafio venceu');
+      if (!o) return aviso('Seu amigo saiu do jogo');
+      if (o.m) return aviso('Seu amigo já entrou em outra partida');
+      if (this.banido(id)) return aviso(this.textoBan(this.banido(id)));
+      return this.abreX1(a, id, d);
+    }
     if (m.t === 'larga') { this.saiFila(id); return this.larga(id); }
     if (m.t === 'fila') return this.entraFila(id, eu, m);
     if (m.t === 'sai') return this.saiFila(id, true);
@@ -396,6 +419,27 @@ export class Hub extends Extras(DurableObject) {
     if (n >= (f.modo === 'x4' ? VAGAS_X4 : VAGAS) || s <= 0) return this.comeca(chave, f);
     for (const id of f.grupos.flat()) this.manda(id, { t: 'fila', n, s });
   }
+  // quem entra na partida: nick, personagem, cachorros e skins de arma
+  vaga(id, semCao) { const j = this.jogador(id); return { n: this.nomeCom(j), s: j.skin, p: semCao ? 0 : this.caesDe(id), a: this.armasDe(id), uid: id, pr: j.pr }; }
+  abreX1(a, b, d) {
+    this.desafios.delete(a + b); this.desafios.delete(b + a);
+    this.saiFila(a, true); this.saiFila(b, true);
+    return this.lanca([[this.vaga(a, true)], [this.vaga(b, true)]], { modo: 'x1', tam: 1, diff: 'medio', x1: { arena: d.arena, hab: d.hab } });
+  }
+  // abre a sala da partida e avisa todo mundo
+  async lanca(grupos, { modo, tam, diff, x1 }) {
+    const todos = grupos.flat(), id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam, modo, seed }), bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
+    try {
+      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
+    } catch (e) {
+      console.error('partida', e?.stack || e);
+      for (const x of todos) { this.manda(x.uid, { t: 'aviso', x: 'Não deu para abrir a partida. Tente de novo.' }); this.manda(x.uid, { t: 'saiu' }); }
+      return false;
+    }
+    const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p, a: e.a }));
+    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); if (modo !== 'x1') this.comecouJogo(e.uid, id, modo); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo, tam, diff, elenco: publico, ...(x1 ? { x1 } : {}) }); this.avisaAmigos(e.uid); } });
+    return true;
+  }
   async comeca(chave, f) {
     clearInterval(f.timer);
     this.fila.delete(chave);
@@ -406,21 +450,11 @@ export class Hub extends Extras(DurableObject) {
       if (!vivos.length) continue;
       if (n + vivos.length > (f.modo === 'x4' ? VAGAS_X4 : VAGAS) || !cabem([...grupos, vivos], f.tam, f.modo)) { sobra.push(g); continue; }
       n += vivos.length;
-      grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: this.nomeCom(j), s: j.skin, p: this.caesDe(id), a: this.armasDe(id), uid: id, pr: j.pr }; }));
+      grupos.push(vivos.map((id) => this.vaga(id)));
     }
     if (!grupos.length) return;
     const todos = grupos.flat(), media = todos.reduce((a, x) => a + x.pr, 0) / todos.length;
-    const id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam: f.tam, modo: f.modo, seed });
-    const diff = f.modo === 'ranqueada' ? DIFICULDADE_RANQUE[nivelDe(media)] : 'medio', bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
-    try {
-      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo: f.modo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
-    } catch (e) {
-      console.error('partida', e?.stack || e);
-      for (const x of todos) { this.manda(x.uid, { t: 'aviso', x: 'Não deu para abrir a partida. Tente de novo.' }); this.manda(x.uid, { t: 'saiu' }); }
-      return;
-    }
-    const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p, a: e.a }));
-    elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.comecouJogo(e.uid, id, f.modo); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, tam: f.tam, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
+    if (!(await this.lanca(grupos, { modo: f.modo, tam: f.tam, diff: f.modo === 'ranqueada' ? DIFICULDADE_RANQUE[nivelDe(media)] : 'medio' }))) return;
     for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, tam: f.tam }); }
   }
 

@@ -185,7 +185,7 @@ async function boot(data = {}) {
   let contou = true;
   // missões e XP do passe: uma vez por partida, no fim ou ao sair
   async function contaFeitos() {
-    if (contou || !game.running || game.modo === 'treino') return null;
+    if (contou || !game.running || game.modo === 'treino' || game.modo === 'x1') return null;
     contou = true;
     const f = game.resumo();
     if (!Object.keys(f).some((k) => f[k] > 0) || (game.time < 20 && !game.result)) return null;
@@ -198,7 +198,7 @@ async function boot(data = {}) {
     const rec = game.rec, p = game.player;
     if (!rec || rec.salvo || game.replay) return;
     const r = game.result, x4 = r?.placar, lugar = r ? r.place : game.teams;
-    arquivo.salva(rec, { s: p.skin, kills: p.kills, win: !!r?.win, modo: { casual: 'Casual', ranqueada: 'Ranqueada', treino: 'Treino', x4: '4x4' }[game.modo] || 'Casual', titulo: x4 ? `${r.win ? 'Vitória' : r.empate ? 'Empate' : 'Derrota'} ${x4[0]} × ${x4[1]}` : r?.win ? '#1 Vitória!' : r ? `#${lugar} de ${game.duo ? game.totalTeams : game.total}` : 'Saiu antes do fim' }).then(() => { if (state === 'lobby') lobby.telas.refaz('replays'); }).catch((e) => console.warn('replay', e));
+    arquivo.salva(rec, { s: p.skin, kills: p.kills, win: !!r?.win, modo: { casual: 'Casual', ranqueada: 'Ranqueada', treino: 'Treino', x4: '4x4', x1: 'X1' }[game.modo] || 'Casual', titulo: x4 ? `${r.win ? 'Vitória' : r.empate ? 'Empate' : 'Derrota'} ${x4[0]} × ${x4[1]}` : r?.win ? '#1 Vitória!' : r ? `#${lugar} de ${game.duo ? game.totalTeams : game.total}` : 'Saiu antes do fim' }).then(() => { if (state === 'lobby') lobby.telas.refaz('replays'); }).catch((e) => console.warn('replay', e));
   }
   async function abreReplay(rec) {
     if (state === 'loading') return;
@@ -226,7 +226,7 @@ async function boot(data = {}) {
     if (input.touch) fullscreen(settings.landscape);
     else input.lock();
     state = 'loading';
-    lobby.hide();
+    lobby.hide(); $('dc').classList.add('hidden');
     abandona();
     guarda();
     closeMenu();
@@ -239,6 +239,7 @@ async function boot(data = {}) {
       input.sens = settings.sens;
       conta.emDia?.();
       game.missoes = structuredClone(conta.ex.mis.l);
+      game.armasX1 = [...settings.x1.armas];
       contou = false;
       game.start(cfg);
     } catch (e) {
@@ -280,10 +281,11 @@ async function boot(data = {}) {
     perguntaDiscord();
   }
 
+  game.onArmasX1 = (l) => { settings.x1.armas = [...l]; lobby.onChange(); };
   game.onEnd = async (r) => {
     $('premio').classList.add('hidden');
     $('xpGanho').classList.add('hidden');
-    if (r.modo === 'treino') return;
+    if (r.modo === 'treino' || r.modo === 'x1') return;
     const link = game.net?.link, fez = contaFeitos(), p = await conta.premia(r, link);
     if (state !== 'match') return;
     // prêmio: R.P. da vitória e o caminho no ranque
@@ -360,7 +362,7 @@ async function boot(data = {}) {
   click('bQuit', goHome);
   const perguntaDiscord = ligaDiscord(() => state === 'lobby', () => { audio.unlock(); audio.ui(); });
   click('bFull', () => fullscreen(false));
-  click('bAgain', () => { goHome(); lobby.play(); });
+  click('bAgain', () => { const x1 = game.modo === 'x1'; goHome(); if (x1) lobby.revanche(); else lobby.play(); });
   click('bHome', goHome);
   click('bReplay', () => { if (game.rec) abreReplay(game.rec); });
   click('bJogada', () => { $('end').classList.add('hidden'); if (!game.cenaJogada(() => $('end').classList.remove('hidden'))) $('end').classList.remove('hidden'); });

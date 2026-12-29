@@ -1,5 +1,5 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 13;
+export const VERSAO = 14;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
 export const VAGAS_X4 = 8, X4 = { ini: 7, seg: 180, extra: 45, volta: 4, escudo: 2.2 };
@@ -74,6 +74,14 @@ export function pontosRanque({ place, teams, kills = 0, pr = 0 }) {
 }
 export const DIFICULDADE_RANQUE = ['facil', 'medio', 'medio', 'dificil', 'dificil', 'dificil'];
 
+// ---------------------------------------------------------------- X1 amistoso
+// ini: primeiro round; vence: rounds para ganhar; janela: tempo para contar os dois caindo juntos; pausa: entre rounds; prepara: contagem no lugar; fecha/seg: a área encolhe
+export const X1 = { ini: 11, vence: 5, max: 10, janela: 0.9, pausa: 6.4, prepara: 4, fecha: 55, seg: 40, armas: 3, mapas: 6 };
+const ARMAS_X1 = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper'];
+export function armasX1(l) { const o = [...new Set(Array.isArray(l) ? l : [])].filter((t) => ARMAS_X1.includes(t)).slice(0, X1.armas); return o.length ? o : ['rifle', 'shotgun', 'sniper']; }
+export const pedidoX1 = (o) => ({ arena: Math.max(0, Math.min(X1.mapas - 1, o?.arena | 0)), hab: o?.hab === 0 ? 0 : 1 });
+const vagasDe = (modo) => (modo === 'x1' ? 2 : modo === 'x4' ? VAGAS_X4 : VAGAS);
+
 // ---------------------------------------------------------------- partida
 export function sorteio(seed) {
   let a = seed >>> 0;
@@ -106,11 +114,11 @@ function juntaTimes(grupos, tam, modo) {
   }
   return times.sort((a, b) => b.length - a.length);
 }
-export const cabem = (grupos, tam, modo) => juntaTimes(grupos, tam, modo).length * tam <= (modo === 'x4' ? VAGAS_X4 : VAGAS);
+export const cabem = (grupos, tam, modo) => juntaTimes(grupos, tam, modo).length * tam <= vagasDe(modo);
 
 // grupos: [[{n, s, p}], [{...}, {...}]] — cada grupo joga junto. Devolve a lista de quem entra, na mesma ordem para todos.
 // cada um: n nome, s skin, h é gente, t time, p pets. Quem veio sozinho completa os times; bots ocupam o resto.
-export function montaElenco(grupos, { modo, total = modo === 'x4' ? VAGAS_X4 : VAGAS, tam = 1, seed = 1 } = {}) {
+export function montaElenco(grupos, { modo, total = vagasDe(modo), tam = 1, seed = 1 } = {}) {
   const R = sorteio(seed ^ 0x5e5e), nomes = NOMES_BOTS.slice();
   for (let i = nomes.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [nomes[i], nomes[j]] = [nomes[j], nomes[i]]; }
   const usados = new Set(grupos.flat().map((g) => g.n));

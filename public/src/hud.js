@@ -610,7 +610,10 @@ export class HUD {
       $('endPlace').textContent = `${placar[0]} × ${placar[1]}`;
       $('endTitle').textContent = empate ? 'EMPATE NA RESENHA' : win ? 'SEU TIME VENCEU!' : 'Seu time perdeu';
       $('endBy').textContent = `4x4 · ${this.game.x4?.l.nome || 'Arena'}`;
+      const x1 = this.game.x1;
+      if (x1) { $('endTitle').textContent = empate ? 'EMPATOU O X1' : win ? `VOCÊ GANHOU O X1!` : `${x1.rival.name} ganhou o X1`; $('endBy').textContent = x1.desistiu ? (this.game.net?.link?.perdido ? 'Sua conexão caiu' : `${x1.rival.name} saiu do X1`) : `X1 amistoso · ${x1.l.nome}`; }
     }
+    $('bAgain').textContent = modo === 'x1' ? 'REVANCHE' : 'JOGAR DE NOVO';
     $('premio').classList.add('hidden');
     $('sKills').textContent = kills;
     $('sDmg').textContent = Math.round(damage);
