@@ -273,7 +273,7 @@ export class CheapShadows {
       put(v.pos.x, v.pos.y, v.pos.z, car ? 2.5 : 0.7, car ? 4.8 : 2.2, v.yaw);
     }
     if (on && g.gatos) for (const d of g.gatos.shadowSpots()) put(d.x, d.y, d.z, 0.5, 0.75, d.yaw);
-    if (on) for (const k of g.packs || []) for (const d of k.shadowSpots()) put(d.x, d.y, d.z, 0.75, 1.15, d.yaw);
+    if (on) for (const k of g.packs || []) for (const d of k.shadowSpots()) put(d.x, d.y, d.z, 0.52 * d.k, 1.05 * d.k, d.yaw);
     this.contact.count = n;
     this.contact.instanceMatrix.needsUpdate = true;
   }

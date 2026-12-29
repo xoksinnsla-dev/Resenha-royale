@@ -7,6 +7,7 @@ import * as P from './pois.js';
 import { arrumaBaus } from './baus.js';
 import { poeOrelhoes } from './orelhoes.js';
 import { poeCaixas } from './caixas.js';
+import { aguaFonte } from './fonte.js';
 import { parque, animado } from './parque.js';
 import { scatter, buildVegetation } from './vegetation.js';
 import { makeSky, makeWater, HORIZON, SUN_DIR, WIND } from './environment.js';
@@ -118,7 +119,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
   const sky = makeSky(quality);
   if (window.__gfx?.level) sky.visible = false; // modo mínimo: céu liso
   group.add(sky);
-  const animated = makeAnimated(B.animated, group);
+  const animated = makeAnimated(B.animated, group, quality);
   progress(0.85, 'Traçando as rotas dos bots…');
   await nextFrame();
   const nav = new NavGrid(terrain, colliders);
@@ -161,7 +162,7 @@ export async function buildWorld(models, quality, progress = () => {}) {
   };
 }
 
-function makeAnimated(list, group) {
+function makeAnimated(list, group, quality = 1) {
   const items = [];
   const basic = (color, opts = {}) => new THREE.MeshBasicMaterial({ color, ...opts });
   for (const a of list) {
@@ -171,18 +172,8 @@ function makeAnimated(list, group) {
     const mexe = animado(a, g);
     if (mexe) { items.push({ a, g, update: mexe }); continue; }
     if (a.type === 'fountain') {
-      const n = 60, mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), basic('#c9f2ff', { transparent: true, opacity: 0.85 }), n);
-      mesh.frustumCulled = false;
-      g.add(mesh);
-      const m = new THREE.Matrix4();
-      items.push({ a, g, update(t) {
-        for (let i = 0; i < n; i++) {
-          const u = (t * 0.8 + i / n) % 1, ang = i * 2.399, r = u * (1.4 + (i % 3) * 0.3);
-          m.makeTranslation(Math.cos(ang) * r, 0.2 + u * 2.6 - u * u * 5.4, Math.sin(ang) * r);
-          mesh.setMatrixAt(i, m);
-        }
-        mesh.instanceMatrix.needsUpdate = true;
-      } });
+      const mexeAgua = aguaFonte(g, (window.__gfx?.lite ?? false) || quality === 0);
+      items.push({ a, g, update(t, dt, d) { mexeAgua(t, d, innerHeight * Math.min(2, devicePixelRatio || 1) * 0.9); } });
     } else if (a.type === 'fire') {
       const flames = [['#ff5a1f', 0.55, 1.2], ['#ff9f1c', 0.4, 0.95], ['#ffe066', 0.24, 0.65]].map(([c, r, h]) => {
         const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), basic(c, { transparent: true, opacity: 0.85, depthWrite: false }));
@@ -249,7 +240,7 @@ function makeAnimated(list, group) {
       for (const it of items) {
         const d = Math.hypot(it.a.x - px, it.a.z - pz);
         it.g.visible = d < 260 || it.a.type === 'beacon';
-        if (d < 160 || it.a.type === 'beacon') it.update(t, dt);
+        if (d < 160 || it.a.type === 'beacon') it.update(t, dt, d);
       }
     },
   };

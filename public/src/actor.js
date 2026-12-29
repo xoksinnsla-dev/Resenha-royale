@@ -152,7 +152,7 @@ export class Actor {
 
   startHeal(kind = this.bestHeal()) {
     if (!kind || !this.items[kind] || this.healing || (this.mode !== 'ground' && !this.carona) || !this.alive || this.down) return false;
-    this.healing = { kind, t: 0, dur: ITEMS[kind].time };
+    this.healing = { kind, t: 0, dur: ITEMS[kind].time * (this.isPlayer ? this.game.pets?.cura || 1 : 1) };
     this.reloadT = null;
     if (this.isPlayer) this.game.audio.heal(false);
     return true;
@@ -166,8 +166,10 @@ export class Actor {
   physics(dt) {
     const M = this.game.ev.mod(this), it = this.intent, w = this.game.world, p = this.pos, v = this.vel;
     this.crouching = (it.crouch || this.down) && this.onGround;
+    const mult = this.isPlayer && !this.down ? this.game.pets?.corre || 1 : 1;
     let speed = this.down ? DOWN.speed * (this.carga > 0 ? BOTE.forca : 1) : this.crouching || it.aim ? MOVE.walk : it.sprint ? MOVE.sprint : MOVE.run;
     if (this.healing) speed = MOVE.walk;
+    speed *= mult;
     speed *= M.vel;
     if (this.boostT > 0) speed *= 1.2;
     if (this.slowT > 0) { this.slowT -= dt; speed *= 0.6; } // peso da queda
@@ -312,6 +314,7 @@ export class Actor {
     if (this.mode === 'drive' && this.vehicle?.kind === 'car' && !info.zone) amount *= 0.65; // a lataria protege do peito para baixo
     // armadura do Claude segura 40%, só depois de fechar; enquanto as peças encaixam, ele leva dano normal
     if (this.armor && !info.zone && (this.suitT == null || this.suitT > 5)) { amount *= 0.6; this.game.powers.clang(this); }
+    if (this.isPlayer && this.game.pets) amount *= this.game.pets.segura(info);
     let a = amount;
     const real = Math.min(amount, this.hp + (info.zone ? 0 : this.shield));
     if (!info.zone && !info.direct && this.shield > 0) {

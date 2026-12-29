@@ -1,4 +1,5 @@
 // Conteúdo de cada local do mapa.
+import { pedraFonte } from './fonte.js';
 import * as THREE from 'three';
 import { house } from './structures.js';
 import { POI, ROADS, distToRoad, lerp } from './layout.js';
@@ -120,16 +121,10 @@ export function vila(B) {
   });
   // chafariz
   const bt = B.batch(cx, cz);
-  bt.cyl(cx, y, cz, 3.6, 3.4, 0.7, '#d8d2c6', 24);
-  bt.cyl(cx, y + 0.7, cz, 3.1, 3.1, 0.06, '#59c9e8', 24);
-  bt.cyl(cx, y + 0.7, cz, 0.6, 0.45, 1.6, '#cfc8ba', 12);
-  bt.cyl(cx, y + 2.3, cz, 0.6, 1.5, 0.35, '#d8d2c6', 16);
-  bt.cyl(cx, y + 2.65, cz, 1.35, 1.35, 0.05, '#7fd8f0', 16);
-  bt.cyl(cx, y + 2.65, cz, 0.22, 0.12, 0.9, '#cfc8ba', 8);
-  bt.cyl(cx, y + 3.55, cz, 0.3, 0, 0.55, '#ffd34d', 8);
+  pedraFonte(bt, cx, y, cz);
   B.col.add(cx - 3.1, y, cz - 3.1, cx + 3.1, y + 0.72, cz + 3.1);
   B.col.add(cx - 0.6, y, cz - 0.6, cx + 0.6, y + 3.2, cz + 0.6);
-  B.animated.push({ type: 'fountain', x: cx, y: y + 3.5, z: cz });
+  B.animated.push({ type: 'fountain', x: cx, y, z: cz });
   for (const [dx, dz, r] of [[0, -9, 0], [0, 9, Math.PI], [-9, 0, Math.PI / 2], [9, 0, -Math.PI / 2]]) B.prop('bench', cx + dx, y, cz + dz, r);
   for (const [dx, dz] of [[-12, -12], [12, -12], [-12, 12], [12, 12]]) {
     lampPost(B, cx + dx, cz + dz, Math.atan2(-dx, -dz));

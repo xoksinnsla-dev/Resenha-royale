@@ -1645,7 +1645,7 @@ export class Powers {
           a.burnTick += 1;
           const by = a.burnBy && a.burnBy !== a ? a.burnBy : null;
           if (!a.locked) {
-            if (!a.remote) a.damage(5, by, { weapon: 'Acarajé', direct: true, net: true });
+            if (!a.remote) a.damage(5, by, { weapon: 'Acarajé', direct: true, net: true, fogo: true });
             if (by === p) g.hud.number(_v.set(a.pos.x, a.pos.y + 1.7, a.pos.z), 5, false, false);
             if (a === p) g.audio.hurt();
           }

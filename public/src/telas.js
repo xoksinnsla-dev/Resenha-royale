@@ -57,6 +57,7 @@ export class Telas {
     // fora da loja, no palco fica quem está em uso
     if (nome !== 'loja') this.l.mostraArma(null);
     else if (this.lojaAba === 'armas') this.l.mostraArma(this.armaSel || 'ouro');
+    this.l.mostraCao(nome === 'loja' && this.lojaAba === 'caes' ? this.caoSel || 'caramelo' : null);
     if (nome !== 'loja' && this.l.active && this.l.shown !== this.l.conta.perfil.skin) this.l.view(this.l.conta.perfil.skin, false);
     if (!nome) return;
     $('folhaT').textContent = { passe: 'Passe da Resenha', loja: 'Loja', ranque: 'Ranqueada', top: 'Top da resenha', replays: 'Replays', amigos: 'Amigos e clã', conta: 'Sua conta' }[nome];
@@ -75,6 +76,7 @@ export class Telas {
   // ---------- personagens ----------
   loja() {
     if (this.lojaAba === 'armas') return this.armas();
+    if (this.lojaAba === 'caes') return this.caes();
     const l = this.l, c = l.conta, p = c.perfil, sel = l.shown;
     const grade = el('div', { id: 'skins', role: 'radiogroup', 'aria-label': 'Personagens' }, ...Object.keys(PRECOS).map((id) => {
       const s = SKINS.find((k) => k.id === id), tem = c.tem(id), uso = p.skin === id;
@@ -84,8 +86,7 @@ export class Telas {
     const preco = PRECOS[sel], falta = preco - p.rp, tem = c.tem(sel);
     const botao = el('button', { type: 'button', class: 'big', disabled: (tem && p.skin === sel) || (!tem && falta > 0) || !!this.ocupado, onclick: () => this.compra(sel, tem) },
       tem ? (p.skin === sel ? 'EM USO' : 'USAR') : falta > 0 ? `FALTAM ${num(falta)}` : `COMPRAR · ${num(preco)}`);
-    const pets = el('div', { class: 'seg', 'aria-label': 'Pets' }, ...[['petAdm', 'Dog do ADM: mais dano com pouca vida'], ['petOrelha', 'Orelha: salva você uma vez']].map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(l.settings[k] !== false), onclick: () => { this.som(); l.settings[k] = l.settings[k] === false; l.placeDogs(); l.onChange(); l.conta.avisaPets?.(l.pets); this.loja(); } }, t)));
-    this.poe(this.lojaAbas('gente'), grade, el('h4', {}, 'Pets que vão com você'), pets,
+    this.poe(this.lojaAbas('gente'), grade,
       el('div', { id: 'ficha' }, el('b', {}, POWERS[sel].name), el('p', {}, HABILIDADES[sel]),
         el('div', {}, botao, tem ? null : el('button', { type: 'button', class: 'mini', onclick: () => { this.som(); l.play(sel); } }, 'Testar no treino'))));
   }

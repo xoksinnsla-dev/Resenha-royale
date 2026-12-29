@@ -6,7 +6,8 @@ import { Effects } from './effects.js';
 import { itemGeometry } from './weapons.js';
 import { propMaterial } from './assets.js';
 import { followShadow } from './environment.js';
-import { makeDog, animateDog } from './pets.js';
+import { fazCao, mexeCao, CAES } from './caes.js';
+import { listaCaes, CACHORROS } from './matilha.js';
 import { WEAPONS } from './config.js';
 import { skinMesh } from './armas.js';
 import { SKINS_ARMA } from './passe.js';
@@ -99,7 +100,7 @@ export class Lobby {
     this.chars = new Map();
     this.active = false;
     this.mates = [];
-    this.dogs = [['petAdm', 'adm', -0.78], ['petOrelha', 'orelha', 0.82]].map(([key, kind, dx]) => ({ key, dx, mesh: makeDog(kind) }));
+    this.dogs = []; this.canil = new Map(); this.verCao = null;
     this.telas = new Telas(this);
     this.setConta(conta);
     this.bindUI();
@@ -160,21 +161,18 @@ export class Lobby {
     this.paint();
   }
 
-  // bits dos pets ligados: 1 = dog do ADM, 2 = Orelha
-  get pets() { return (this.settings.petAdm !== false ? 1 : 0) | (this.settings.petOrelha !== false ? 2 : 0); }
-
   async play(skin = null) {
     const s = this.settings, c = this.conta, tam = s.modo === 'x4' ? 4 : s.tam;
     if (this.waiting) return;
-    if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, pets: this.pets, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
-    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam, pets: this.pets, bots: Math.min(23, s.bots) }));
+    if (skin || s.modo === 'treino') return this.onPlay(c.solo({ modo: 'treino', tam: s.tam, bots: s.bots, diff: s.difficulty, skin: skin || this.shown }));
+    if (!c.online) return this.onPlay(c.solo({ modo: s.modo, tam, bots: Math.min(23, s.bots) }));
     if (tam > 1 && c.grupo && !c.grupo.sou) return this.recado('Quem montou o time é que começa a partida');
     if (tam > 1 && c.grupo && c.grupo.membros.length > tam) return this.recado(`Seu time tem ${c.grupo.membros.length} pessoas: escolha ${TIMES[c.grupo.membros.length]}`);
     this.waiting = true;
     this.telas.abre(null);
     this.fila({ n: 1, s: null });
     $('fila').classList.remove('hidden');
-    const cfg = await c.procura({ modo: s.modo, tam, pets: this.pets });
+    const cfg = await c.procura({ modo: s.modo, tam });
     this.waiting = false;
     $('fila').classList.add('hidden');
     if (!cfg) return;
@@ -220,7 +218,7 @@ export class Lobby {
   paint() {
     if (!this.ready) return;
     const c = this.conta, p = c.perfil, s = this.settings, r = ranqueDe(p.pr), n = nivelDe(p.pr), next = RANQUES[n + 1];
-    c.avisaPets?.(this.pets);
+    this.placeDogs();
     $('pFace').src = this.portraits[p.skin];
     $('bPerfil').style.setProperty('--tc', r.cor);
     $('bPerfil').style.setProperty('--pc', SKINS.find((k) => k.id === p.skin).ui);
@@ -267,9 +265,7 @@ export class Lobby {
   view(id, fx) {
     const skin = SKINS.find((k) => k.id === id);
     this.shown = id;
-    $('skinName').textContent = skin.name;
-    $('skinTag').textContent = skin.tag;
-    $('who').style.setProperty('--c', skin.ui);
+    this.placa();
     if (this.current) this.scene.remove(this.current.char.group);
     this.current = this.character(id);
     if (this.naMao) this.current.anim.holder.add(this.naMao.mesh);
@@ -282,6 +278,14 @@ export class Lobby {
     this.audio.pickup();
     this.effects?.confetti(this.spot, 50);
     this.cheer();
+  }
+
+  // nome de quem está no palco
+  placa() {
+    const c = this.verCao && CACHORROS[this.verCao], s = SKINS.find((k) => k.id === this.shown);
+    $('skinName').textContent = c ? c.nome : s.name;
+    $('skinTag').textContent = c ? c.hab : s.tag;
+    $('who').style.setProperty('--c', c ? '#d98a2b' : s.ui);
   }
 
   // skin de arma na mão do personagem, para ver de perto
@@ -309,15 +313,23 @@ export class Lobby {
     });
   }
 
+  // no palco: os cachorros que vão junto, ou o que está sendo visto na loja
   placeDogs() {
-    for (const d of this.dogs) {
-      this.scene.remove(d.mesh);
-      if (!this.active || this.settings[d.key] === false) continue;
-      d.mesh.position.set(this.spot.x + d.dx, this.spot.y, this.spot.z + 0.25);
-      d.mesh.rotation.y = -d.dx * 0.35;
-      this.scene.add(d.mesh);
-    }
+    const l = !this.active ? [] : this.verCao ? [this.verCao] : listaCaes(this.conta.pets), k = l.join();
+    if (k === this.caesNoPalco) return;
+    this.caesNoPalco = k;
+    for (const d of this.dogs) this.scene.remove(d.mesh);
+    this.dogs = l.map((id, i) => {
+      if (!this.canil.has(id)) this.canil.set(id, fazCao(id));
+      const mesh = this.canil.get(id), so = !!this.verCao, dx = so ? 0 : l.length > 1 && !i ? -0.8 : 0.84;
+      mesh.scale.setScalar(CAES[id].esc * 1.12 * (so ? 1.62 : 1));
+      mesh.position.set(this.spot.x + dx, this.spot.y, this.spot.z + (so ? 0.2 : 0.3));
+      mesh.rotation.y = -dx * 0.35;
+      this.scene.add(mesh);
+      return { id, dx, mesh };
+    });
   }
+  mostraCao(id) { if (id && id !== this.verCao) this.spin = 0.3; else if (!id && this.verCao) this.spin = 0; this.verCao = id; this.placeDogs(); if (this.ready) this.placa(); }
 
   cheer() {
     this.emoteI = (this.emoteI + 1) % EMOTES.length;
@@ -345,6 +357,7 @@ export class Lobby {
     $('fila').classList.add('hidden');
     $('pause').classList.add('hidden');
     if (this.effects) { this.effects.dispose(); this.effects = null; }
+    this.verCao = null; this.current.char.group.visible = true;
     this.scene.remove(this.current.char.group);
     for (const m of this.mates) this.scene.remove(m.char.group);
     this.placeDogs();
@@ -355,10 +368,12 @@ export class Lobby {
   update(dt, size) {
     this.t += dt;
     const { current, spot, camera } = this;
-    for (const d of this.dogs) animateDog(d.mesh, this.t + d.dx, 0);
+    for (const d of this.dogs) mexeCao(d.mesh, this.t + d.dx, 0);
     const g = current.char.group;
     g.position.copy(spot);
     g.rotation.y = this.spin;
+    g.visible = !this.verCao;
+    if (this.verCao && this.dogs[0]) this.dogs[0].mesh.rotation.y = this.spin;
     const emote = this.emoteT > 0 && !this.naMao ? EMOTES[this.emoteI] : null;
     this.emoteT -= dt;
     if (this.emoteT < -5) this.cheer();
@@ -366,6 +381,7 @@ export class Lobby {
     current.anim.update(dt, { ...idle, weapon: this.naMao?.pose || null, emote, emoteTime: 4.2 - Math.max(0, this.emoteT) });
     this.mates.forEach((m, i) => {
       const [x, z, r] = [[1.15, -0.55, -0.18], [-1.2, -0.6, 0.18], [2.1, -1.2, -0.3]][i];
+      m.char.group.visible = !this.verCao;
       m.char.group.position.set(spot.x + x, spot.y, spot.z + z);
       m.char.group.rotation.y = r;
       m.anim.update(dt, { ...idle, emote: null, emoteTime: 0 });

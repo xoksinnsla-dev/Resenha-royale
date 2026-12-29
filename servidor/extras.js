@@ -1,6 +1,7 @@
 // Skins de arma, missões, Passe da Resenha (com Pix) e clãs. Entra como uma camada da mesa principal (hub.js).
 import { PRECOS, limpaNick } from '../public/src/regras.js';
 import { SKINS_ARMA, PRECO_PASSE, extrasNovos, emDia, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso, fimDa, temporadaDe } from '../public/src/passe.js';
+import { arrumaCaes, mexeCaes, bitsCaes } from '../public/src/matilha.js';
 import { chavePix, pixCopia } from '../public/src/pix.js';
 
 export const PRECO_CLA = 200, MAX_CLA = 30;
@@ -26,12 +27,22 @@ export const Extras = (Base) => class extends Base {
   // ---------- guardar e ler ----------
   ex(id) {
     const r = this.um('SELECT d FROM extras WHERE id = ?', id), e = { ...extrasNovos(), ...(r ? JSON.parse(r.d) : {}) };
-    if (emDia(e, id)) this.poeEx(id, e);
+    const novo = !e.caes && arrumaCaes(e, (this.um('SELECT partidas FROM jogadores WHERE id = ?', id)?.partidas || 0) > 0);
+    if (emDia(e, id) || novo) this.poeEx(id, e);
     return e;
   }
   poeEx(id, e) { this.sql.exec('INSERT OR REPLACE INTO extras (id, d) VALUES (?, ?)', id, JSON.stringify(e)); }
   verEx(id) { const e = this.ex(id), v = this.venda(); return { ...e, fim: fimDa(e.passe.t), venda: v.on ? { preco: v.preco, auto: v.auto } : null, espera: !!this.um("SELECT 1 AS x FROM compras WHERE jogador = ? AND estado = 'espera' AND avisou > 0", id) }; }
   armasDe(id) { return armasEmUso(this.ex(id).uso); }
+  caesDe(id) { return bitsCaes(this.ex(id).vao); }
+  // cachorros: comprar, levar junto ou deixar em casa
+  cao(j, c) {
+    const e = this.ex(j.id), r = mexeCaes(e, String(c.a), String(c.id), j.rp);
+    if (r.erro) return r;
+    if (r.gasta) this.sql.exec('UPDATE jogadores SET rp = rp - ? WHERE id = ?', r.gasta, j.id);
+    this.poeEx(j.id, e); this.mudou(j.id);
+    return this.ficha(this.jogador(j.id));
+  }
   ganhaRp(id, rp, total = rp) { if (rp || total) this.sql.exec('UPDATE jogadores SET rp = rp + ?, total = total + ? WHERE id = ?', rp, total, id); }
 
   // ---------- skins de arma ----------

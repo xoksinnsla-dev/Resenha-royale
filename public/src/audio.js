@@ -80,6 +80,18 @@ export class GameAudio {
     }
     if (bravo) this.burst(out, { t: 0.45, dur: 0.35, type: 'highpass', f0: 3400, f1: 2400, vol: 0.35 });
   }
+  // latido: um "au" curto e rouco; tom maior = cachorro menor
+  latido(pos, own, tom = 1, vezes = 1) {
+    const out = this.fx(pos, own, 0.42, 60);
+    if (!out) return;
+    for (let i = 0; i < vezes; i++) {
+      const t = i * 0.27 + Math.random() * 0.03, k = tom * (0.95 + Math.random() * 0.1);
+      this.tone(out, { t, dur: 0.05, f0: 300 * k, f1: 560 * k, type: 'sawtooth', vol: 0.4, attack: 0.008 });
+      this.tone(out, { t: t + 0.04, dur: 0.12, f0: 560 * k, f1: 190 * k, type: 'sawtooth', vol: 0.45, attack: 0.005 });
+      this.tone(out, { t: t + 0.03, dur: 0.13, f0: 280 * k, f1: 120 * k, type: 'triangle', vol: 0.7, attack: 0.005 });
+      this.burst(out, { t, dur: 0.13, type: 'bandpass', f0: 1500 * k, f1: 700 * k, vol: 0.5 });
+    }
+  }
   // música presa a um ponto do mapa: o volume muda conforme se chega perto; começa no instante certo
   fonte(name, em = 0) {
     this.unlock();

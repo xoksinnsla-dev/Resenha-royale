@@ -1,10 +1,12 @@
 // Mais folhas do lobby: Passe da Resenha e missões, skins de arma, clãs e a tela do Pix.
+import { CACHORROS, LEVA } from './matilha.js';
 import { SKINS_ARMA, NIVEIS, XP_NIVEL, PREMIO_MISSAO, PREMIO_TODAS, nivelPasse, premioNivel, textoMissao, temporadaDe } from './passe.js';
 import { WEAPONS } from './config.js';
 import { limpaNick, nivelDe } from './regras.js';
 
 const $ = (id) => document.getElementById(id);
 const num = (n) => Number(n || 0).toLocaleString('pt-BR');
+const RARO = (p) => (p >= 1000 ? '#ffc23a' : p >= 500 ? '#c58bff' : p >= 200 ? '#7cc0ff' : '#cdd5e0');
 const reais = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -75,7 +77,33 @@ export function maisTelas(Telas, el, emblema) {
       else if (comprou) { this.l.audio.chest(null); this.l.effects?.confetti(this.l.spot, 90); this.l.recado('Skin comprada!'); }
       this.refaz('loja');
     },
-    lojaAbas(a) { return this.abas(a, [['gente', 'Personagens', () => { this.lojaAba = 'gente'; this.l.mostraArma(null); this.loja(); }], ['armas', 'Skins de arma', () => { this.lojaAba = 'armas'; this.l.mostraArma(this.armaSel || 'ouro'); this.armas(); }]]); },
+    lojaAbas(a) { return this.abas(a, [['gente', 'Personagens', () => { this.lojaAba = 'gente'; this.l.mostraArma(null); this.l.mostraCao(null); this.loja(); }], ['armas', 'Skins de arma', () => { this.lojaAba = 'armas'; this.l.mostraCao(null); this.l.mostraArma(this.armaSel || 'ouro'); this.armas(); }],
+      ['caes', 'Cachorros', () => { this.lojaAba = 'caes'; this.l.mostraArma(null); this.l.mostraCao(this.caoSel || 'caramelo'); this.caes(); }]]); },
+
+    // ---------- cachorros ----------
+    caes() {
+      const l = this.l, c = l.conta, sel = (this.caoSel ||= 'caramelo'), k = CACHORROS[sel], tem = c.temCao(sel), vai = c.ex.vao.includes(sel), falta = k.preco - c.perfil.rp;
+      const cartao = (id) => {
+        const d = CACHORROS[id], meu = c.temCao(id), junto = c.ex.vao.includes(id);
+        return el('button', { type: 'button', class: 'cao' + (meu ? '' : ' fechado') + (junto ? ' uso' : ''), role: 'radio', 'aria-checked': String(id === sel), style: { '--r': junto ? '#ffd23f' : meu ? '#3fe08f' : RARO(d.preco) }, onclick: () => { l.audio.ui(); this.caoSel = id; l.mostraCao(id); this.caes(); } },
+          el('img', { src: `./assets/caes/${id}.webp`, alt: '', loading: 'lazy' }), el('span', {}, d.nome), el('em', {}, junto ? 'VAI JUNTO' : meu ? 'SEU' : num(d.preco) + ' R.P.'));
+      };
+      const botao = tem ? el('button', { type: 'button', class: 'big', disabled: !!this.ocupado, onclick: () => this.pegaCao({ a: vai ? 'tira' : 'poe', id: sel }) }, vai ? 'DEIXAR EM CASA' : 'LEVAR JUNTO')
+        : el('button', { type: 'button', class: 'big', disabled: falta > 0 || !!this.ocupado, onclick: () => this.pegaCao({ a: 'compra', id: sel }, true) }, falta > 0 ? `FALTAM ${num(falta)}` : `COMPRAR · ${num(k.preco)}`);
+      this.poe(this.lojaAbas('caes'), el('p', { class: 'nota' }, `Leve até ${LEVA} cachorros para a partida. ${c.ex.vao.length ? 'Vão com você: ' + c.ex.vao.map((x) => CACHORROS[x].nome).join(' e ') + '.' : 'Nenhum vai com você agora.'}`),
+        el('div', { id: 'canil', role: 'radiogroup', 'aria-label': 'Cachorros' }, ...Object.keys(CACHORROS).map(cartao)),
+        el('div', { id: 'ficha' }, el('b', {}, `${k.nome} · ${k.hab}`), el('p', {}, k.faz), el('div', {}, botao)));
+    },
+    async pegaCao(o, comprou) {
+      this.som();
+      if (this.ocupado) return;
+      this.ocupado = true;
+      const r = await this.l.conta.cao(o);
+      this.ocupado = false;
+      if (r?.erro) this.l.recado(r.erro);
+      else if (comprou) { this.l.audio.latido(null, true, 1.1, 2); this.l.effects?.confetti(this.l.spot, 90); this.l.recado(CACHORROS[o.id].nome + ' agora é seu!'); }
+      this.refaz('loja');
+    },
 
     // ---------- passe ----------
     passe() {

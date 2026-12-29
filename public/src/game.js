@@ -258,7 +258,7 @@ export class Game {
     const it = a.intent;
     if (!r.who.alive || !r.who.down || a.mode !== 'ground' || a.locked || a.stunT > 0 || it.jump || it.fire || Math.hypot(it.x, it.z) > 0.35 || r.who.pos.distanceToSquared(a.pos) > 7) { a.reviving = null; return; }
     r.t += dt;
-    if (r.t < DOWN.revive) return;
+    if (r.t < DOWN.revive / (a.isPlayer ? this.pets?.levanta || 1 : 1)) return;
     a.reviving = null;
     if (r.who.remote) this.manda('r', r.who.id, a.id);
     else r.who.getUp();

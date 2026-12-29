@@ -315,6 +315,7 @@ export class HUD {
     this.equipe(p, W, H, cam);
     game.falas?.update(W, H, cam);
     game.volta.marca(W, H, cam);
+    this.faro(game.pets?.marcados || [], W, H, cam);
     // lançador
     const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !p.entra && !game.over;
     this.set('lanca', !gun, 'hidden');
@@ -423,6 +424,19 @@ export class HUD {
     });
   }
 
+  // inimigos que o K9 farejou: patinha vermelha em cima deles, mesmo atrás da parede
+  faro(l, W, H, cam) {
+    const p = (this.patas ||= []), some = this.game.over || document.body.classList.contains('cine');
+    l.forEach((m, i) => {
+      const e = (p[i] ||= (() => { const d = document.createElement('div'); d.className = 'pata'; d.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="5.2" cy="10.6" rx="2.2" ry="2.9"/><ellipse cx="9.4" cy="6.2" rx="2.2" ry="3"/><ellipse cx="14.6" cy="6.2" rx="2.2" ry="3"/><ellipse cx="18.8" cy="10.6" rx="2.2" ry="2.9"/><path d="M12 11c3 0 6 3.6 6 6.3 0 2-1.500 2.900-3.200 2.700-1-.1-1.800-.5-2.800-.5s-1.800.4-2.800.5C7.500 20.200 6 19.300 6 17.300 6 14.600 9 11 12 11z"/></svg>'; $('tags').append(d); return d; })());
+      _v.set(m.a.pos.x, m.a.pos.y + 1.1, m.a.pos.z).project(cam);
+      const vai = !some && _v.z < 1 && Math.abs(_v.x) < 1 && Math.abs(_v.y) < 1;
+      e.style.display = vai ? '' : 'none';
+      if (vai) { e.style.opacity = Math.min(1, (m.ate - this.game.time) * 1.5); e.style.transform = `translate(${((_v.x + 1) / 2) * W}px, ${((1 - _v.y) / 2) * H}px) translate(-50%,-50%)`; }
+    });
+    for (let i = l.length; i < p.length; i++) p[i].style.display = 'none';
+  }
+
   drawCompass(yaw) {
     const g = this.compass, W = g.canvas.width, H = g.canvas.height;
     const heading = (Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180) / Math.PI;
@@ -512,6 +526,7 @@ export class HUD {
       g.fillStyle = `rgba(255,70,70,${1 - age / 2.2})`;
       g.beginPath(); g.arc(toX(n.x), toY(n.z), 5, 0, 7); g.fill();
     }
+    for (const m of game.pets?.marcados || []) { const h = S / 2 - 10; g.fillStyle = '#ff4646'; g.strokeStyle = '#1b1530'; g.lineWidth = 3; g.beginPath(); g.arc(S / 2 + THREE.MathUtils.clamp((m.a.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.a.pos.z - focus.z) * k, -h, h), 7, 0, 7); g.stroke(); g.fill(); }
     if (game.deploy && this.p.mode === 'plane') {
       const d = game.deploy;
       g.strokeStyle = '#ffd23f';

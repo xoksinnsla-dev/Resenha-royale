@@ -52,5 +52,5 @@ export const DIFFICULTY = {
 
 export const SETTINGS = {
   difficulty: 'medio', bots: 23, quality: -1, sens: 1, sound: true, music: true,
-  petAdm: true, petOrelha: true, modo: 'casual', tam: 1,
+  modo: 'casual', tam: 1,
 };

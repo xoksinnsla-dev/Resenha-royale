@@ -110,6 +110,7 @@ export class Hub extends Extras(DurableObject) {
       if (rota === '/api/comprar') return json(this.compra(j, c.skin));
       if (rota === '/api/usar') return json(this.usa(j, c.skin));
       if (rota === '/api/arma') return json(this.arma(j, c));
+      if (rota === '/api/cao') return json(this.cao(j, c));
       if (rota === '/api/feitos') return json(this.feitos(j, c));
       if (rota === '/api/passe') return json(await this.passe(j, c, url.origin));
       if (rota === '/api/cla') return this.folga('cla' + j.id, 60, 60e3) ? json(this.cla(j, c)) : json({ erro: 'Calma: espere um pouquinho' });
@@ -338,7 +339,6 @@ export class Hub extends Extras(DurableObject) {
     }
     if (m.t === 'larga') { this.saiFila(id); return this.larga(id); }
     if (m.t === 'fila') return this.entraFila(id, eu, m);
-    if (m.t === 'pets') return this.poe(id, { p: m.p & 3 });
     if (m.t === 'sai') return this.saiFila(id, true);
     if (m.t === 'adm') return this.ehAdm(id) ? this.adm(id, m) : aviso('Só o ADM pode fazer isso');
   }
@@ -362,7 +362,7 @@ export class Hub extends Extras(DurableObject) {
     const modo = ['ranqueada', 'x4'].includes(m.modo) ? m.modo : 'casual', tam = modo === 'x4' ? 4 : timeOk(m.tam ?? (m.duo ? 2 : 1)), chave = modo + tam, at = this.att(id), ban = this.banido(id);
     if (ban) { this.manda(id, { t: 'aviso', x: this.textoBan(ban) }); return this.manda(id, { t: 'saiu' }); }
     this.saiFila(id);
-    this.poe(id, { p: m.pets & 3, m: null });
+    this.poe(id, { m: null });
     let ids = [id];
     if (tam > 1 && at?.g) {
       const g = this.grupo(at.g), nao = (x) => { this.manda(id, { t: 'aviso', x }); this.manda(id, { t: 'saiu' }); };
@@ -406,7 +406,7 @@ export class Hub extends Extras(DurableObject) {
       if (!vivos.length) continue;
       if (n + vivos.length > (f.modo === 'x4' ? VAGAS_X4 : VAGAS) || !cabem([...grupos, vivos], f.tam, f.modo)) { sobra.push(g); continue; }
       n += vivos.length;
-      grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: this.nomeCom(j), s: j.skin, p: this.att(id)?.p ?? 3, a: this.armasDe(id), uid: id, pr: j.pr }; }));
+      grupos.push(vivos.map((id) => { const j = this.jogador(id); return { n: this.nomeCom(j), s: j.skin, p: this.caesDe(id), a: this.armasDe(id), uid: id, pr: j.pr }; }));
     }
     if (!grupos.length) return;
     const todos = grupos.flat(), media = todos.reduce((a, x) => a + x.pr, 0) / todos.length;
@@ -421,7 +421,7 @@ export class Hub extends Extras(DurableObject) {
     }
     const publico = elenco.map((e) => ({ n: e.n, s: e.s, h: e.h, t: e.t, p: e.p, a: e.a }));
     elenco.forEach((e, i) => { if (e.h) { this.poe(e.uid, { m: id }); this.comecouJogo(e.uid, id, f.modo); this.manda(e.uid, { t: 'partida', id, b: bilhetes[i], eu: i, seed, modo: f.modo, tam: f.tam, diff, elenco: publico }); this.avisaAmigos(e.uid); } });
-    for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, tam: f.tam, pets: this.att(g[0])?.p }); }
+    for (const g of sobra) { const j = this.jogador(g[0]); this.entraFila(g[0], j, { modo: f.modo, tam: f.tam }); }
   }
 
   // ---------- painel do ADM e Admin Abuse ----------
