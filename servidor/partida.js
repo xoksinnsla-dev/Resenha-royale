@@ -4,8 +4,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { X4 } from '../public/src/regras.js';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
-const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
-const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x', 'g', 'v', 'Y', 'Z']); // guardados para quem reconectar
+const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, F: 1, S: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
+const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x', 'g', 'v', 'Y', 'Z', 'S']); // guardados para quem reconectar
 const ILHA = new Set(['m', 'Y', 'A', 'b', 'Z']); // só de quem cuida dos bots: meteoros e chefão
 const GRACA = 8000, MUDO = 2600, MUDO_LONGO = 15000, CHEGAR = 14000;
 

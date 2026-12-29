@@ -69,6 +69,31 @@ export class GameAudio {
     const at = own ? { g: 1, p: 0 } : this.place(pos, 70);
     if (at && this.ready('laser' + own, 0.09)) this.tone(this.chain(at.p, 0.22 * at.g), { dur: 0.1, f0: 1500, f1: 620, type: 'sawtooth', vol: 0.5 });
   }
+  // miado: sobe e desce, com um fiozinho rouco; bravo é mais agudo e arrastado
+  miau(pos, own, bravo = false) {
+    const out = this.fx(pos, own, 0.34, 55);
+    if (!out) return;
+    const k = (bravo ? 1.25 : 1) * (0.94 + Math.random() * 0.12), d = bravo ? 0.5 : 0.34;
+    for (const [type, vol, m] of [['triangle', 0.8, 1], ['sawtooth', 0.13, 1], ['sine', 0.3, 2]]) {
+      this.tone(out, { dur: 0.17, f0: 480 * k * m, f1: 860 * k * m, type, vol, attack: 0.03 });
+      this.tone(out, { t: 0.13, dur: d, f0: 880 * k * m, f1: (bravo ? 620 : 420) * k * m, type, vol, attack: 0.04 });
+    }
+    if (bravo) this.burst(out, { t: 0.45, dur: 0.35, type: 'highpass', f0: 3400, f1: 2400, vol: 0.35 });
+  }
+  // música presa a um ponto do mapa: o volume muda conforme se chega perto; começa no instante certo
+  fonte(name, em = 0) {
+    this.unlock();
+    if (!this.ctx || !this.sound || !this.files?.[name]) return null;
+    const g = this.chain(0, 0), h = { fim: false, src: null, volume: (v) => { g.gain.value += (v - g.gain.value) * 0.2; }, stop() { this.fim = true; try { this.src?.stop(); } catch { /* já parou */ } g.disconnect(); } }, t0 = this.ctx.currentTime;
+    this.decoded ||= {};
+    this.decoded[name] ||= this.files[name].then((b) => b && new Promise((ok, no) => this.ctx.decodeAudioData(b.slice(0), ok, no)));
+    this.decoded[name].then((buf) => {
+      const de = em + this.ctx.currentTime - t0;
+      if (!buf || h.fim || de >= buf.duration) return;
+      const src = this.ctx.createBufferSource(); src.buffer = buf; src.connect(g); src.start(0, Math.max(0, de)); h.src = src;
+    }).catch(() => {});
+    return h;
+  }
   engine(level) {
     if (!this.ctx) return;
     if (!this.eng) {

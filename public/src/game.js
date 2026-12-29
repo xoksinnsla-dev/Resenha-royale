@@ -15,6 +15,9 @@ import { Falas } from './falas.js';
 import { textoMissao, SKINS_ARMA } from './passe.js';
 import { Sync, TYPES } from './sync.js';
 import { Powers } from './powers.js';
+import { Finaliza, impulso } from './caido.js';
+import { Gatos } from './gato.js';
+import { Caixas } from './caixas.js';
 import { Pets } from './pets.js';
 import { Vehicles } from './vehicles.js';
 import { Chefe } from './chefe.js';
@@ -86,6 +89,9 @@ export class Game {
     this.packs = this.actors.filter((a) => a.human && a.petBits).map((a) => new Pets(this, a));
     this.pets = this.packs.find((k) => k.a === this.player) || null;
     this.vehicles = new Vehicles(this);
+    this.finaliza = new Finaliza(this);
+    this.gatos = new Gatos(this);
+    this.caixas = new Caixas(this);
     this.shadows = new CheapShadows(this);
     this.volta = new Volta(this); // fichas e orelhões
     this.chefe = new Chefe(this);
@@ -191,7 +197,7 @@ export class Game {
     this.ev.acaba();
     this.powers.dispose();
     for (const k of this.packs) k.dispose();
-    this.vehicles.dispose();
+    this.vehicles.dispose(); this.gatos.dispose(); this.caixas.dispose();
     this.chefe.dispose(); this.volta.dispose(); this.x4?.dispose();
     this.shadows.dispose();
     this.deploy.dispose();
@@ -221,8 +227,11 @@ export class Game {
   interact(actor) {
     const mate = this.fallen(actor);
     if (mate) { this.help(actor, mate); return; }
+    const presa = this.finaliza.alvo(actor);
+    if (presa) { this.finaliza.comeca(actor, presa); return; }
     if (this.volta.pode(actor)) { this.volta.liga(actor); return; }
-    const n = this.loot.nearest(actor.pos);
+    const n = this.loot.nearest(actor.pos), som = !n && this.caixas.perto(actor);
+    if (som) { this.caixas.liga(actor, som); return; }
     if (!n) return;
     if (n.chest) { if (this.loot.openChest(n.chest) && actor === this.player) this.feito('baus'); return; }
     const r = this.loot.take(actor, n.item, true);
@@ -241,7 +250,7 @@ export class Game {
   updateDown(a, dt) {
     if (a.down) {
       const helped = this.mates(a).some((m) => m.reviving?.who === a);
-      if (!helped) { a.hp -= DOWN.bleed * dt; if (a.hp <= 0.5) { a.hp = 0; a.die(a.downBy, { weapon: 'não deu tempo' }); } }
+      if (!helped && !a.pego) { a.hp -= DOWN.bleed * dt; if (a.hp <= 0.5) { a.hp = 0; a.die(a.downBy, { weapon: 'não deu tempo' }); } }
       return;
     }
     const r = a.reviving;
@@ -262,7 +271,7 @@ export class Game {
     this.effects.burst(_p.set(a.pos.x, a.pos.y + 1, a.pos.z), 14, ['#ff5d7a', '#ffffff'], { speed: 3, up: 2, size: 0.08, life: 0.6, g: 7 });
     if (a === p) { this.audio.defeat(); this.hud.banner('VOCÊ CAIU!', this.tam > 2 ? 'Rasteje até alguém do seu time para te levantar' : 'Rasteje até o seu parceiro: ele pode te levantar', '#ff5d7a', 3); }
     else if (a.team === p.team) { this.audio.warn(); this.hud.banner(a.name.toUpperCase() + ' CAIU!', 'Chegue perto e toque em LEVANTAR', '#8ff0ff', 3); }
-    else if (by === p) { this.audio.kill(); this.hud.banner('DERRUBOU ' + a.name.toUpperCase(), 'Acabe com ele antes que o time levante', '#ffb26b', 1.8); }
+    else if (by === p) { this.audio.kill(); this.hud.banner('DERRUBOU ' + a.name.toUpperCase(), 'Chegue perto e toque em FINALIZAR', '#ffb26b', 1.8); }
   }
   onRevive(a) {
     if (!a.remote) this.manda('u', a.id);
@@ -290,7 +299,7 @@ export class Game {
     this.effects.burst(_p.set(victim.pos.x, victim.pos.y + 1.4, victim.pos.z), 18, ['#ffd23f', '#fff275', '#ffffff'], { speed: 3, up: 2.5, size: 0.09, life: 0.7, g: 7 });
     if (killer && killer !== victim) killer.kills++;
     const mine = victim === p || killer === p || victim.team === p.team;
-    if (killer) this.hud.feed(killer.name, victim.name, info.head ? 'headshot' : info.weapon === 'Soco' ? 'socou' : info.weapon || 'eliminou', mine);
+    if (killer) this.hud.feed(killer.name, victim.name, info.head ? 'headshot' : info.weapon === 'Soco' ? 'socou' : info.weapon === 'Faca' ? 'finalizou' : info.weapon || 'eliminou', mine);
     else this.hud.feed(null, victim.name, info.weapon && info.weapon !== 'eliminou' ? info.weapon : 'caiu na tempestade', mine);
 
     if (victim === p) this.viveu ??= this.time;
@@ -368,7 +377,8 @@ export class Game {
     const parado = this.x4 && (this.x4.fim || !this.x4.valendo);
     for (const b of this.bots) {
       if (parado) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = b.a.intent.jump = false; continue; }
-      if (b.a.alive && !b.a.remote && b.a.mode === 'ground' && !b.a.locked && !b.a.stunT) {
+      if (b.a.alive && !b.a.remote && b.a.mode === 'drive') { b.carona(dt); continue; }
+      if (b.a.alive && !b.a.remote && b.a.mode === 'ground' && !b.a.locked && !b.a.stunT && !b.a.fin) {
         if (b.a.emote) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = false; }
         else b.update(dt);
       }
@@ -377,6 +387,9 @@ export class Game {
     for (const a of this.actors) {
       if (!a.alive || a.remote) continue;
       if (this.duo) this.updateDown(a, dt);
+      if (a.fin || (a.pego && a.alive)) continue; // na cena da finalização
+      if (a.down && !a.isPlayer && a.alive) impulso(a, this.time % 3.4 < 0.7 && Math.hypot(a.intent.x, a.intent.z) > 0.3, dt);
+      if (a.alive && a.carona) { a.updateWeapon(dt); continue; }
       if (!a.alive || a.mode !== 'ground' || a.locked || a.stunT > 0) continue;
       const before = a.onGround;
       a.physics(dt);
@@ -389,6 +402,9 @@ export class Game {
     this.separate();
     this.powers.update(dt);
     this.vehicles.update(dt);
+    this.finaliza.update(dt);
+    this.gatos.update(dt);
+    this.caixas.update(dt);
     this.chefe.update(dt);
     this.volta.update(dt);
     this.x4?.update(dt);
@@ -415,7 +431,7 @@ export class Game {
     if (this.pickT <= 0) {
       this.pickT = 0.12;
       for (const a of this.actors) {
-        if (!a.alive || a.remote || a.down || a.mode !== 'ground') continue;
+        if (!a.alive || a.remote || a.down || a.fin || a.mode !== 'ground') continue;
         const r = this.loot.autoPickup(a);
         if (r && a === p) { this.hud.toast(r.text, r.color); this.audio.pickup(); }
       }

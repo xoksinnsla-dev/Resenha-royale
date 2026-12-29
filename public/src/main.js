@@ -18,6 +18,7 @@ import { Adm } from './adm.js';
 import { Clima } from './clima.js';
 import { Arquivo } from './replay.js';
 import { Tocador } from './tocador.js';
+import { ligaDiscord } from './discord.js';
 
 const $ = (id) => document.getElementById(id);
 const PIXELS = [1, 1.25, 1.75];
@@ -276,6 +277,7 @@ async function boot(data = {}) {
     try { screen.orientation?.unlock?.(); } catch { /* nada */ }
     resize();
     lobby.show();
+    perguntaDiscord();
   }
 
   game.onEnd = async (r) => {
@@ -356,6 +358,7 @@ async function boot(data = {}) {
   toque($('bPause'), () => { audio.ui(); openMenu(); });
   click('bResume', closeMenu);
   click('bQuit', goHome);
+  const perguntaDiscord = ligaDiscord(() => state === 'lobby', () => { audio.unlock(); audio.ui(); });
   click('bFull', () => fullscreen(false));
   click('bAgain', () => { goHome(); lobby.play(); });
   click('bHome', goHome);
@@ -434,6 +437,7 @@ async function boot(data = {}) {
 
   resize();
   lobby.show();
+  perguntaDiscord();
   // manda a ilha para a placa de vídeo aos poucos, sem um primeiro quadro gigante
   stage = 'montando a ilha';
   const parts = world.group.children.filter((o) => o.visible);

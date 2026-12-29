@@ -100,7 +100,7 @@ export class HUD {
   }
   stop() {
     this.gas.update(0, false);
-    document.body.classList.remove('cine', 'down', 'voo', 'lanca');
+    document.body.classList.remove('cine', 'down', 'voo', 'lanca', 'carona');
     $('hud').classList.add('hidden');
     $('end').classList.add('hidden');
     this.toggleMap(false);
@@ -278,10 +278,10 @@ export class HUD {
     // mira
     const ctl = game.ctl;
     const ground = p.alive && p.mode === 'ground' && !p.down && !game.over && !p.emote;
-    const aiming = p.alive && p.mode === 'fly' && !game.over;
+    const aiming = p.alive && (p.mode === 'fly' || (p.carona && !!p.weapon)) && !game.over;
     this.set('scope', !ctl.scoped || !p.alive, 'hidden');
     this.set('cross', !(ground || aiming) || ctl.scoped || this.mapOpen, 'hidden');
-    if (ground) {
+    if (ground || p.carona) {
       const half = (cam.fov * Math.PI) / 360;
       const gap = Math.round(THREE.MathUtils.clamp((spreadFor(p) / Math.tan(half)) * (H / 2) + 3, 4, 70));
       const c = $('cross');
@@ -293,8 +293,9 @@ export class HUD {
     // interação
     let prompt = '', color = '#ffd23f';
     if (ground) {
-      const n = game.loot.nearest(p.pos), fallen = game.fallen(p), tel = !fallen && game.volta.pode(p);
+      const n = game.loot.nearest(p.pos), fallen = game.fallen(p), presa = !fallen && game.finaliza.alvo(p), tel = !fallen && !presa && game.volta.pode(p);
       if (fallen) { prompt = p.reviving ? 'Parar de levantar' : 'Levantar ' + fallen.name; color = '#62f08a'; }
+      else if (presa) { prompt = 'Finalizar ' + presa.name; color = '#ff5d7a'; }
       else if (tel) { const q = game.volta.comigo(p); prompt = lig ? 'Parar de ligar' : `Ligar e trazer ${q.length > 1 ? 'os ' + q.length : q[0].a.name} de volta`; }
       else if (n) {
         if (n.chest) prompt = 'Abrir baú';
@@ -305,16 +306,17 @@ export class HUD {
       }
     }
     if (p.alive && !game.over && p.mode === 'drive') { prompt = 'Sair do veículo'; color = '#8ff0ff'; }
-    else if (ground && !prompt && !p.stunT) {
+    else if (ground && !prompt && !(p.stunT > 0) && game.caixas.perto(p)) { prompt = 'Ligar o paredão de som'; color = '#ff86ae'; }
+    else if (ground && !prompt && !(p.stunT > 0)) {
       const v = game.vehicles.near(p);
-      if (v) { prompt = 'Dirigir ' + v.k.label.toLowerCase(); color = '#8ff0ff'; }
+      if (v) { prompt = (game.vehicles.vaga ? 'Entrar de carona ' : 'Dirigir ') + (v.kind === 'car' || v.kind === 'lanca' ? 'o ' : 'a ') + v.k.label.toLowerCase(); color = '#8ff0ff'; }
     }
-    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
+    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
     this.equipe(p, W, H, cam);
     game.falas?.update(W, H, cam);
     game.volta.marca(W, H, cam);
     // lançador
-    const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !game.over;
+    const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !p.entra && !game.over;
     this.set('lanca', !gun, 'hidden');
     if (gun) {
       const A = game.vehicles.aim, bars = this.bars ||= [...document.querySelectorAll('#lanca .barra')], key = Math.round(A.alt) + ',' + Math.round(A.forca * 100) + ',' + game.vehicles.dist + ',' + (p.vehicle.cool > 0);
@@ -333,7 +335,9 @@ export class HUD {
       this.set('promptText', prompt);
       pe.style.borderColor = color;
     }
-    this.set('bUse', !prompt, 'hidden');
+    this.set('bUse', !prompt || !!p.entra || !!p.fin, 'hidden');
+    if (p.down) { $('bImpulso').style.setProperty('--c', Math.round((p.carga || 0) * 360) + 'deg'); this.set('bImpulso', p.boteCd > 0 || !!p.pego, 'wait'); }
+    this.set('bTroca', !(p.carona && !p.vehicle?.seats?.[0]) || game.over, 'hidden');
 
     // salto
     const air = p.mode === 'plane' || p.mode === 'skydive' || p.mode === 'parachute';
@@ -347,7 +351,8 @@ export class HUD {
     }
     document.body.classList.toggle('flying', air || p.mode === 'heli');
     document.body.classList.toggle('heli', p.mode === 'heli');
-    document.body.classList.toggle('drive', p.mode === 'drive');
+    document.body.classList.toggle('drive', p.mode === 'drive' && !p.carona);
+    document.body.classList.toggle('carona', p.carona);
     document.body.classList.toggle('fly', p.mode === 'fly');
     document.body.classList.toggle('voo', p.mode === 'launch');
     document.body.classList.toggle('lanca', !!gun);
@@ -392,7 +397,7 @@ export class HUD {
       if (this.cache.fall !== key) {
         this.cache.fall = key;
         $('caido').querySelector('b').textContent = 'VOCÊ CAIU';
-        $('caido').querySelector('span').textContent = `${m?.name || 'Alguém do time'} pode te levantar: rasteje até lá`;
+        $('caido').querySelector('span').textContent = `${m?.name || 'Alguém do time'} pode te levantar. ${game.input.touch ? 'Segure IMPULSO' : 'Segure Espaço'} para rastejar forte e solte para pular`;
       }
     }
     const some = game.over || game.ctl.scoped || document.body.classList.contains('cine');
@@ -516,6 +521,7 @@ export class HUD {
     }
     this.icons(g, toX, toY, 5, (v) => Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) < span * 0.7);
     game.volta.mapa(g, toX, toY, 9, (o) => Math.hypot(o.x - focus.x, o.z - focus.z) < span * 0.7, false);
+    game.caixas.mapa(g, toX, toY, 9, (o) => Math.hypot(o.x - focus.x, o.z - focus.z) < span * 0.7);
     if (game.chefe.alive) { const c = game.chefe.pos, h = S / 2 - 14; this.coroa(g, S / 2 + THREE.MathUtils.clamp((c.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((c.z - focus.z) * k, -h, h), 11); }
     for (const { m, cor } of this.time) if (m.alive) { const h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : cor); }
     for (const m of game.falas?.marcas || []) { // marcas do time
@@ -528,7 +534,7 @@ export class HUD {
   // veículos parados no mapa: quadradinho para carro, bolinha para moto, alvo rosa para o lançador
   icons(g, toX, toY, s, near) {
     for (const v of this.game.vehicles.list) {
-      if (v.driver || !near(v)) continue;
+      if (v.seats.some((o) => o) || !near(v)) continue;
       const x = toX(v.pos.x), y = toY(v.pos.z);
       g.strokeStyle = '#1b1530'; g.lineWidth = s * 0.5;
       g.beginPath();
@@ -564,6 +570,7 @@ export class HUD {
     }
     this.icons(g, toX, toY, 8, () => true);
     game.volta.mapa(g, toX, toY, 13, () => true, true);
+    game.caixas.mapa(g, toX, toY, 12, () => true);
     if (game.chefe.alive) this.coroa(g, toX(game.chefe.pos.x), toY(game.chefe.pos.z), 17);
     for (const { m, cor } of this.time) if (m.alive) this.arrow(g, toX(m.pos.x), toY(m.pos.z), m.yaw, 12, m.down ? '#ff3d73' : cor);
     const d = game.deploy;

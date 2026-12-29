@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { rayActor, rayWorld } from './actor.js';
 import { WEAPONS, ITEMS } from './config.js';
 import { LANCA } from './vehicles.js';
+import { impulso, PLANOS } from './caido.js';
 
 const _f = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _o = new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
@@ -66,6 +67,7 @@ export class PlayerCtl {
     }
 
     if (input.take('fala')) game.falas.abre();
+    if (a.fin || a.pego) { it.fire = it.aim = it.sprint = it.crouch = false; for (const k of ['jump', 'use', 'ability', 'wall', 'reload', 'heal', 'dance']) input.take(k); return; }
     if (a.locked || a.stunT > 0) { it.fire = it.aim = it.sprint = it.crouch = false; input.take('jump'); input.take('use'); input.take('ability'); input.take('wall'); return; }
     const m = input.move();
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
@@ -82,8 +84,10 @@ export class PlayerCtl {
     }
     if (a.mode === 'drive') {
       const v = a.vehicle;
+      if (a.entra) { it.fire = it.aim = it.sprint = it.crouch = false; for (const k of ['use', 'ability', 'wall', 'reload', 'heal', 'dance', 'next', 'prev']) input.take(k); game.vehicles.drive(a, 0, 0, false); return; }
+      if (!v || input.take('use')) { it.fire = it.aim = false; game.vehicles.sair(a); return; }
+      if (a.seat > 0) return this.carona(a, it, input, dt, jump);
       it.fire = it.aim = it.sprint = it.crouch = false;
-      if (!v || input.take('use')) { game.vehicles.exit(a); return; }
       game.vehicles.drive(a, m.x, m.y, jump);
       if (jump) game.vehicles.drive(a, m.x, 0, true);
       if (v.kind === 'lanca') {
@@ -97,7 +101,10 @@ export class PlayerCtl {
       if (!look.x && Math.abs(v.speed) > 2) this.yaw += angleDiff(v.speed > 0 ? v.yaw : v.yaw + Math.PI, this.yaw) * Math.min(1, dt * 2.6);
       return;
     }
-    if (a.down) { // caído: só engatinha e olha
+    if (a.down) { // caído: engatinha, junta força e dá o bote
+      const seg = input.impulso || input.keys.has('Space');
+      if (seg && !m.x && !m.y) { it.x = sy; it.z = cy; } // sem o analógico, vai para onde olha
+      impulso(a, seg, dt);
       it.fire = it.aim = it.sprint = it.crouch = false;
       for (const k of ['ability', 'wall', 'use', 'heal', 'reload', 'dance', 'next', 'prev']) input.take(k);
       a.yaw += angleDiff(this.yaw, a.yaw) * (1 - Math.exp(-dt * 10));
@@ -122,6 +129,39 @@ export class PlayerCtl {
     it.fire = input.fire;
     it.sprint = m.sprint && !it.aim && !it.fire && (m.y > 0.2 || input.touch);
 
+    this.mochila(a, it, input);
+    if (input.take('use')) {
+      const v = !game.fallen(a) && !game.finaliza.alvo(a) && !game.volta.pode(a) && !game.loot.nearest(a.pos) && !game.caixas.perto(a) && game.vehicles.near(a);
+      if (v) { game.vehicles.enter(a, v); return; }
+      game.interact(a);
+    }
+    if (input.take('dance')) { a.emote = a.emote ? null : ['passinho', 'samba', 'dab'][(Math.random() * 3) | 0]; a.emoteTime = 0; }
+    if (a.emote && (m.x || m.y || it.fire || jump)) a.emote = null;
+
+    // personagem olha para onde a câmera olha
+    if (!a.emote) a.yaw += angleDiff(this.yaw, a.yaw) * (1 - Math.exp(-dt * 24));
+    a.pitch = this.pitch;
+
+    this.coice(a, it, input);
+  }
+
+  // no banco do carona: olha para todo lado, mira, atira, recarrega e se cura
+  carona(a, it, input, dt, jump) {
+    const game = this.game;
+    it.x = it.z = 0; it.jump = it.sprint = it.crouch = false;
+    for (const k of ['ability', 'wall', 'dance']) input.take(k);
+    if ((input.take('troca') || jump) && !a.vehicle.seats[0]) { it.fire = it.aim = false; game.vehicles.assume(a); return; }
+    it.aim = input.aim && !!a.weapon;
+    it.fire = input.fire && !!a.weapon;
+    this.mochila(a, it, input);
+    a.yaw += angleDiff(this.yaw, a.yaw) * (1 - Math.exp(-dt * 24));
+    a.pitch = this.pitch;
+    this.coice(a, it, input);
+  }
+
+  // recarregar, curar e trocar de arma
+  mochila(a, it, input) {
+    const game = this.game;
     if (input.take('reload')) it.reload = true;
     if (input.take('healnext')) {
       const kind = a.nextHeal();
@@ -142,19 +182,10 @@ export class PlayerCtl {
       const k = order.indexOf(a.cur);
       a.equip(order[(k + (nx ? 1 : -1) + order.length) % order.length]);
     }
-    if (input.take('use')) {
-      const v = !game.fallen(a) && !game.volta.pode(a) && !game.loot.nearest(a.pos) && game.vehicles.near(a);
-      if (v) { game.vehicles.enter(a, v); return; }
-      game.interact(a);
-    }
-    if (input.take('dance')) { a.emote = a.emote ? null : ['passinho', 'samba', 'dab'][(Math.random() * 3) | 0]; a.emoteTime = 0; }
-    if (a.emote && (m.x || m.y || it.fire || jump)) a.emote = null;
+  }
 
-    // personagem olha para onde a câmera olha
-    if (!a.emote) a.yaw += angleDiff(this.yaw, a.yaw) * (1 - Math.exp(-dt * 24));
-    a.pitch = this.pitch;
-
-    // coice da arma na câmera
+  // coice da arma na câmera
+  coice(a, it, input) {
     if (a.lastShot !== this.lastShot) {
       this.lastShot = a.lastShot;
       const def = a.def;
@@ -254,6 +285,13 @@ export class PlayerCtl {
       a.char.group.visible = true;
       return;
     }
+    const fin = a.fin || (a.alive && a.pego);
+    if (fin) {
+      const t = fin.t, i = Math.max(0, PLANOS.findIndex((x) => t < x.end)), sh = PLANOS[i];
+      this.shot(camera, dt, fin.solo || fin.v.pos, fin.yaw, sh, clamp((t - sh.from) / (sh.end - sh.from), 0, 1), 'fin' + i, portrait);
+      a.char.group.visible = true;
+      return;
+    }
     this.shotKey = null;
     if (a.mode === 'plane' && game.deploy) {
       _p.copy(game.deploy.pos);
@@ -270,7 +308,12 @@ export class PlayerCtl {
       if (a.mode === 'heli') { dist = 12; shoulder = 0; height = 2.2; fov += 6; }
       else if (a.mode === 'launch') { dist = 6; shoulder = 0; height = 1.5; fov += 12; }
       else if (a.mode === 'drive' && a.vehicle?.kind === 'lanca') { dist = 7.4; shoulder = 0; height = 2.4; fov += 5; _p.copy(a.vehicle.pos); }
-      else if (a.mode === 'drive') { const two = a.vehicle?.kind !== 'car'; dist = two ? 4.2 : 6.4; shoulder = 0; height = two ? 1.55 : 1.9; fov += 4 + Math.abs(a.vehicle?.speed || 0) * 0.35; }
+      else if (a.carona) { // carona: câmera de tiro por cima do ombro
+        const def = a.def, two = a.vehicle?.kind !== 'car';
+        if (a.intent.aim && def?.scope) { this.scoped = true; fov = portrait ? 30 : 17; dist = 0.02; shoulder = 0.02; height = 1.46; }
+        else if (a.intent.aim) { fov *= 0.76; dist = 2.5; shoulder = 0.7; height = 1.75; }
+        else { dist = two ? 4 : 4.8; shoulder = 0.75; height = two ? 1.75 : 2.05; }
+      } else if (a.mode === 'drive') { const two = a.vehicle?.kind !== 'car'; dist = two ? 4.2 : 6.4; shoulder = 0; height = two ? 1.55 : 1.9; fov += 4 + Math.abs(a.vehicle?.speed || 0) * 0.35; }
       else if (a.mode === 'fly') { dist = 4.6; shoulder = 0.9; height = 1.7; }
       else if (a.mode === 'skydive') { dist = 6.5; shoulder = 0; height = 1.2; fov += 6; }
       else if (a.mode === 'parachute') { dist = 6.5; shoulder = 0; height = 2; }
@@ -324,20 +367,20 @@ export class PlayerCtl {
     this.setFov(camera, fov, dt);
 
     // ponto de mira: o que está no centro da tela
-    if (a.alive && (a.mode === 'ground' || a.mode === 'fly') && !game.over) {
+    if (a.alive && (a.mode === 'ground' || a.mode === 'fly' || a.carona) && !game.over) {
       _o.copy(camera.position).addScaledVector(_f, this.dist + 0.4);
       const snap = game.input.touch ? this.assist(dt, _o, _f) : null;
       if (snap) a.aimPoint.set(snap.pos.x, snap.pos.y + (snap.meio || 1.05), snap.pos.z);
       else {
         let t = rayWorld(game.world, _o, _f, 400).t;
         for (const o of game.alvos) {
-          if (o.team === a.team || !o.alive || o.mode !== 'ground') continue;
+          if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive')) continue;
           const r = rayActor(_o, _f, o, t);
           if (r) t = r.t;
         }
         a.aimPoint.copy(_o).addScaledVector(_f, Math.max(1.5, t));
         this.onEnemy = false;
-        for (const o of game.alvos) if (o.team !== a.team && o.alive && o.mode === 'ground' && rayActor(_o, _f, o, t + 0.5)) this.onEnemy = true;
+        for (const o of game.alvos) if (o.team !== a.team && o.alive && (o.mode === 'ground' || o.mode === 'drive') && rayActor(_o, _f, o, t + 0.5)) this.onEnemy = true;
       }
       if (snap) this.onEnemy = true;
     }

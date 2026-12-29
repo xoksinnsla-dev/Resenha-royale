@@ -1,5 +1,5 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
-export const VERSAO = 12;
+export const VERSAO = 13;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
 export const VAGAS_X4 = 8, X4 = { ini: 7, seg: 180, extra: 45, volta: 4, escudo: 2.2 };
@@ -12,7 +12,7 @@ export const timeOk = (n) => Math.max(1, Math.min(4, Number(n) | 0 || 1));
 // quanto melhor a habilidade, mais caro; o Enaldinho é de graça e já vem com todo mundo
 export const PRECOS = {
   enaldinho: 0, yuri22: 100, sapazana: 200, juliano: 300, otto: 400, break: 500,
-  oliver: 650, choraxx: 800, principe: 1000, tomate: 1400, elgato: 1800,
+  oliver: 650, choraxx: 800, pegueogato: 900, principe: 1000, tomate: 1400, elgato: 1800,
 };
 export const TODOS = Object.keys(PRECOS);
 export const INICIAL = 'enaldinho';
@@ -25,6 +25,7 @@ export const HABILIDADES = {
   otto: 'Bolo de caneca que cura, ou acarajé que arde no inimigo.',
   break: 'Chama um clone azul que cura 25 de vida a cada 3 segundos.',
   oliver: 'Chama um helicóptero e sobrevoa o mapa por 15 segundos.',
+  pegueogato: 'Pega um gato que anda com você e pula em quem te atacar.',
   choraxx: 'Chinelo teleguiado: persegue o inimigo, faz curva e volta pro pé.',
   principe: 'Fica invisível 5 segundos e depois dá uma caneta que tira 40% da vida.',
   tomate: 'Canta, e todo mundo por perto fica de joelhos até a música acabar.',

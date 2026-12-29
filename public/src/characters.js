@@ -21,6 +21,7 @@ export const SKINS = [
   { id: 'elgato', name: 'El Gato', tag: 'O que chama o Claude', ui: '#e8793a' },
   { id: 'sapazana', name: 'Menino Sapazana', tag: 'O inventor do morro', ui: '#c8622a' },
   { id: 'tomate', name: 'Tomate Math', tag: 'O cantor', ui: '#e0322a' },
+  { id: 'pegueogato', name: 'Pegue o Gato', tag: 'O protetor dos gatos', ui: '#2f7fd6' },
   { id: 'choraxx', name: 'Não Choraxx', tag: 'O coração valente', ui: '#ff5d7a' },
 ];
 
@@ -934,6 +935,7 @@ const PALETTE = {
   elgato: { skin: '#c9814f', brow: '#1c1210', hair: '#201613' },
   sapazana: { skin: '#7a452c', brow: '#1c100c', hair: '#170f0d' },
   tomate: { skin: '#d9966a', brow: '#201513', hair: '#1a1210' },
+  pegueogato: { skin: '#9a5f3b', brow: '#140d0b', hair: '#17100e' },
   choraxx: { skin: '#cf2b38', brow: '#8e1724', hair: '#8e1724' },
 };
 
@@ -1268,6 +1270,51 @@ function outfitElgato(B, P) {
   jeans(B, '#2a2830');
   shoes(B, { sole: '#efeae4', upper: '#1d1b20', lace: '#efeae4' });
 }
+// uniforme tático preto com colete, bandeiras do Brasil e da Bahia e luvas brancas
+function outfitPegue(B, P, rects) {
+  const preto = '#1c1d24', colete = '#272831', fita = '#3b3d48';
+  tshirt(B, preto);
+  puffSleeves(B, preto, '#15161b', '#15161b');
+  const gola = loft('y', [[1.15, 0, 0, 0.1, 0.088], [1.19, 0, 0, 0.088, 0.08], [1.225, 0, -0.004, 0.086, 0.08]]);
+  B.add(loftGeo(gola, B.seg(24), B.seg(4)), '#15161b', 'chest');
+  // colete: placa da frente e das costas, alças e bolsos
+  const V1 = loft('y', [[0.74, 0, 0, 0.214, 0.155, 3], [0.8, 0, 0, 0.222, 0.168, 3.2], [0.95, 0, 0, 0.226, 0.172, 3.2], [1.05, 0, 0, 0.22, 0.166, 3], [1.1, 0, 0, 0.2, 0.15, 3]]);
+  const vg = loftGeo(V1, B.seg(44), B.seg(14));
+  B.add(vg, colete, W.torso);
+  const proj = makeProjector(vg);
+  for (const y of [0.775, 0.835]) { const r = []; for (let i = 0; i < 28; i++) r.push(V1.at(i / 28, y, 0.006)); B.add(tubeGeo(r, 0.013, { seg: 44, radial: 6, closed: true, flat: 0.5 }), fita, W.torso); }
+  for (const s of [-1, 1]) {
+    B.add(tubeGeo([V(s * 0.115, 1.06, 0.163), V(s * 0.128, 1.15, 0.128), V(s * 0.135, 1.187, 0.03), V(s * 0.13, 1.16, -0.1), V(s * 0.115, 1.06, -0.16)], 0.036, { seg: 26, radial: 8, flat: 0.45 }), fita, 'chest');
+    B.add(boxGeo(V(s * 0.12, 1.1, 0.155), 0.05, 0.028, 0.02), '#0e0e12', 'chest');
+    const c = proj(s * 0.105, 0.8, 0.02); // porta-carregadores
+    B.add(boxGeo(c, 0.092, 0.105, 0.05, 0.01), '#1d1e25', 'spine'); B.add(boxGeo(c.clone().add(V(0, 0.036, 0.008)), 0.096, 0.036, 0.052, 0.01), fita, 'spine');
+  }
+  const rad = V(-0.13, 1.09, 0.15); // rádio no ombro
+  B.add(boxGeo(rad.clone().add(V(-0.02, 0.0, 0.03)), 0.045, 0.07, 0.035), '#0f0f14', 'chest'); B.add(tubeGeo([V(-0.165, 1.12, 0.175), V(-0.168, 1.19, 0.168)], 0.006, { seg: 6, radial: 5 }), '#0f0f14', 'chest');
+  B.add(decalGeo(proj, 0, 0.925, 0.25, 0.1, 0.0055, 14), '#ffffff', W.torso, rects.logo);
+  B.add(decalGeo(proj, 0.077, 1.03, 0.078, 0.054, 0.0075, 7), '#ffffff', 'chest', rects.bahia);
+  B.add(decalGeo(proj, -0.077, 1.03, 0.07, 0.05, 0.0075, 7), '#ffffff', 'chest', rects.brasil);
+  // luvas brancas por cima da mão
+  for (const s of [-1, 1]) B.add(tubeGeo(Array.from({ length: 12 }, (_, i) => V(s * 0.628, 1.125 + Math.cos(i / 12 * 6.283) * 0.047, Math.sin(i / 12 * 6.283) * 0.05)), 0.016, { seg: 24, radial: 6, closed: true }), '#f4f4f1', W.arm(s < 0 ? 'R' : 'L'));
+  jeans(B, '#1a1b21', 0.192);
+  // cinto, coldre e joelheiras
+  const cin = loft('y', [[0.69, 0, 0, 0.206, 0.147, 2.8], [0.735, 0, 0, 0.206, 0.147, 2.8]]);
+  B.add(loftGeo(cin, B.seg(36), 3), '#0d0d11', 'hips'); B.add(boxGeo(V(0, 0.712, 0.15), 0.06, 0.05, 0.02), '#8e95a1', 'hips');
+  B.add(boxGeo(V(-0.215, 0.6, 0.0), 0.05, 0.15, 0.09), '#0f0f14', 'thighR');
+  for (const s of [-1, 1]) B.add(ellipsoidGeo(V(s * 0.148, 0.385, 0.075), 0.062, 0.07, 0.036, { nu: 14, nv: 10, n: 3 }), '#0f0f14', s < 0 ? 'shinR' : 'shinL');
+  shoes(B, { sole: '#0c0c10', upper: '#17181d', lace: '#2c2e37' });
+}
+function hairPegue(B, P) {
+  // degradê: lateral bem baixa e topo curtinho
+  headCap(B, [[0, 0.125], [0.9, 0.11], [1.35, 0.03], [2.0, -0.05], [Math.PI, -0.08]], 0.004, col(P.hair).lerp(col(P.skin), 0.3).getStyle(), 0.003);
+  headCap(B, [[0, 0.142], [0.9, 0.15], [1.6, 0.135], [2.4, 0.1], [Math.PI, 0.07]], 0.013, P.hair, 0.012);
+}
+function cavanhaque(B, proj, cor) {
+  const L = (pts, r) => B.add(tubeGeo(pts.map(([x, y]) => proj(x, y, 0.004)), r, { seg: 18, radial: 6, flat: 0.8 }), cor, 'head');
+  L([[-0.052, 1.327], [-0.028, 1.341], [0, 1.338], [0.028, 1.341], [0.052, 1.327]], (v) => 0.004 + 0.0058 * Math.sin(v * Math.PI));
+  for (const s of [-1, 1]) L([[s * 0.053, 1.326], [s * 0.056, 1.305], [s * 0.044, 1.283]], 0.0055);
+  L([[-0.042, 1.281], [-0.02, 1.27], [0, 1.267], [0.02, 1.27], [0.042, 1.281]], (v) => 0.006 + 0.01 * Math.sin(v * Math.PI));
+}
 function outfitSapazana(B, P) {
   const shirt = '#a9542a', green = '#4c8a46';
   tshirt(B, shirt);
@@ -1436,6 +1483,18 @@ function makeAtlas(id, P, images) {
   } else if (id === 'otto') {
     drawFlag(g, 40, 40, 140, 100);
     rects.logo = rect(40, 40, 140, 100);
+  } else if (id === 'pegueogato') {
+    bg(40, 40, 250, 100, '#272831');
+    g.fillStyle = '#f2f2ee'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 47px Arial, sans-serif'; g.fillText('PEGUE', 165, 66);
+    g.font = 'bold 41px Arial, sans-serif'; g.fillText('O GATO', 165, 112);
+    rects.logo = rect(40, 40, 250, 100);
+    drawFlag(g, 340, 40, 140, 100); rects.brasil = rect(340, 40, 140, 100);
+    // Bahia: quatro faixas e o triângulo no canto
+    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#d3202c' : '#f7f7f5'; g.fillRect(40, 200 + i * 27, 156, 27); }
+    g.fillStyle = '#1f4da0'; g.fillRect(40, 200, 58, 54); g.fillStyle = '#f7f7f5'; g.beginPath(); g.moveTo(69, 208); g.lineTo(91, 246); g.lineTo(47, 246); g.fill();
+    g.strokeStyle = '#e9e9e4'; g.lineWidth = 4; g.strokeRect(42, 202, 152, 104);
+    rects.bahia = rect(40, 200, 156, 108);
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1476,13 +1535,14 @@ export function buildSkin(id, images, q = 1) {
   const atlas = atlasCache.get(id) || makeAtlas(id, P, images);
   atlasCache.set(id, atlas);
   const face = id === 'tomate' ? null : buildFace(B, P);
-  hands(B, P);
+  hands(B, id === 'pegueogato' ? { ...P, skin: '#f1f1ec' } : P); // luvas
   if (id === 'break') { outfitBreak(B, P, atlas.rects); hairBreak(B, P); }
   else if (id === 'yuri22') { outfitYuri(B, P, atlas.rects, face); hairYuri(B, P); }
   else if (id === 'oliver') { outfitOliver(B, P, atlas.rects, face); }
   else if (id === 'juliano') { outfitJuliano(B, P, atlas.rects); beard(B, P, face.proj, '#2a1f1d', 0.008); hairJuliano(B, P); }
   else if (id === 'principe') { outfitPrincipe(B, P, atlas.rects); hairPrincipe(B, P); }
   else if (id === 'elgato') { outfitElgato(B, P); beard(B, P, face.proj, '#3a2219', 0.003); hairElgato(B, P); }
+  else if (id === 'pegueogato') { outfitPegue(B, P, atlas.rects); cavanhaque(B, face.proj, '#1b110e'); hairPegue(B, P); }
   else if (id === 'sapazana') { outfitSapazana(B, P); hairSapazana(B, P); }
   else if (id === 'tomate') outfitTomate(B, P);
   else if (id === 'otto') { outfitOtto(B, P, atlas.rects); beard(B, P, face.proj, '#5a3a24', 0.005); hairOtto(B, P); }

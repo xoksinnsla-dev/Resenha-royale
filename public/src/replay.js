@@ -5,6 +5,7 @@ import { Actor, ghostShot, rayWorld } from './actor.js';
 import { Sync, TYPES, TAM, empacota, abrePacote, fechaPacote, meio } from './sync.js';
 import { WEAPONS } from './config.js';
 import { makeHeli } from './powers.js';
+import { poseFaca } from './caido.js';
 import { VERSAO } from './regras.js';
 
 const $ = (id) => document.getElementById(id);
@@ -158,6 +159,7 @@ export class Cena {
     const ult = o.momentos[o.momentos.length - 1], perto = Math.abs(this.t - ult), vel = this.capa > 0.4 ? 0 : perto < 0.32 ? 0.24 : perto < 0.6 ? 0.55 : 1;
     const passo = dt * vel; this.t += passo;
     for (const [i, a] of this.fant) this.move(a, i, passo);
+    for (const a of this.fant.values()) if (a.fin && (a.fin.t += passo) > 2.55) { a.fin.v.pego = null; a.fin = null; a.pose = null; }
     while (this.i < r.ev.length && r.ev[this.i][0] <= this.t) this.evento(r.ev[this.i++]);
     for (const a of this.fant.values()) { a.animate(passo, g.camDist(a.pos), 400); if (a.mode === 'dead') a.deadTime = Math.min(a.deadTime, 2.6); }
     $('cena').querySelector('.tempo i').style.width = clamp((1 - (this.ate - this.t) / this.total) * 100, 0, 100) + '%';
@@ -173,20 +175,25 @@ export class Cena {
     Sync.prototype.hold.call(MAO, a, c.w, dt);
     // veículo: uma cópia do que ele dirigia
     const v = c.mode === 'drive' && c.v >= 0 ? this.game.vehicles.byId.get(c.v) : null, h = c.mode === 'heli', n = v ? c.v : h ? 'h' : null, tem = this.carros.get(a);
-    a.vehicle = v ? { kind: v.kind } : null;
+    // carona: o rumo do veículo vem de quem está no volante
+    const chofer = v && c.lug > 0 ? this.rec.cfg.elenco.findIndex((_, j) => { const [z] = this.rec.par(j, this.t); return z?.mode === 'drive' && z.v === c.v && !z.lug; }) : -1;
+    if (v) { a.vehicle = { kind: v.kind, k: v.k, alt: m.pitch }; a.seat = c.lug; a.rumo = chofer >= 0 ? this.rec.par(chofer, this.t)[0].yaw : m.yaw; a.pose ||= (b) => this.game.vehicles.pose(b, a); } else if (a.vehicle) { a.vehicle = null; a.seat = 0; a.rumo = null; a.pose = null; }
+    if (chofer >= 0 && this.fant.has(chofer)) { if (tem) tem.m.visible = false; return; }
     if (n == null) { if (tem) tem.m.visible = false; return; }
     if (tem?.n !== n) { if (tem) this.root.remove(tem.m); const m3 = v ? v.g.clone() : makeHeli(); this.root.add(m3); this.carros.set(a, { n, m: m3 }); }
     const m3 = this.carros.get(a).m; m3.visible = true;
-    m3.position.set(a.pos.x, a.pos.y - (v ? v.k.seat : 0), a.pos.z); m3.rotation.set(h ? Math.min(0.22, Math.hypot(a.vel.x, a.vel.z) * 0.014) : 0, a.yaw, 0);
+    const bc = v ? v.k.bancos[a.seat] : null, ry = v ? a.rumo : a.yaw, sy = Math.sin(ry), cy = Math.cos(ry);
+    m3.position.set(a.pos.x - (bc ? cy * bc.x + sy * bc.z : 0), a.pos.y - (v ? v.k.seat + v.y0 : 0), a.pos.z + (bc ? sy * bc.x - cy * bc.z : 0)); m3.rotation.set(h ? Math.min(0.22, Math.hypot(a.vel.x, a.vel.z) * 0.014) : 0, ry, 0);
     if (h) this.game.powers.spin(m3, dt);
   }
   evento(e) {
     const a = this.fant.get(e[2]), g = this.game;
     if (e[1] === 's') { if (a && a.mode !== 'dead') ghostShot(g, a, TYPES[e[3]], new THREE.Vector3(e[4], e[5], e[6])); }
     else if (e[1] === 'j') a?.anim.punch();
+    else if (e[1] === 'F' && a) { const v = this.fant.get(e[3]); if (v && e[3] >= 0) { const f = { a, v, t: 0, yaw: e[4] }; a.fin = f; v.pego = f; a.pose = (b) => poseFaca(b, a, f); } else { if (a.fin) a.fin.v.pego = null; a.fin = null; a.pose = null; } }
     else if (e[1] === 'k' && a) {
       const k = this.fant.get(e[3]), d = k ? giro(Math.atan2(k.pos.x - a.pos.x, k.pos.z - a.pos.z) - a.face) : 9;
-      a.mode = 'dead'; a.deadTime = 0; a.down = false; a.pose = null; a.vehicle = null; a.vel.set(0, 0, 0);
+      a.mode = 'dead'; a.deadTime = 0; a.down = false; a.pose = null; a.vehicle = null; a.seat = 0; a.rumo = null; a.vel.set(0, 0, 0);
       a.fall = Math.abs(d) > 2.1 ? 1 : Math.abs(d) < 0.8 ? 0 : d > 0 ? 3 : 2;
       g.effects.burst(_p.set(a.pos.x, a.pos.y + 1.3, a.pos.z), 22, ['#ffd23f', '#fff275', '#ffffff', '#ff5d7a'], { speed: 3.4, up: 2.5, size: 0.09, life: 0.8, g: 7 });
       if (e[3] === this.op.foco) { g.audio.kill(); g.audio.hit(!!e[5]); const h = $('cena').querySelector('.pegou'); h.textContent = (e[5] ? 'HEADSHOT ' : 'ELIMINOU ') + a.name; h.classList.remove('vai'); void h.offsetWidth; h.classList.add('vai'); }
@@ -271,11 +278,12 @@ export class Reprodutor extends Sync {
   // helicóptero e armadura duram bastante: se ainda estavam valendo no instante escolhido, aparecem já no meio
   poder(e, quando, idade) {
     const P = this.game.powers, a = this.game.actors[e[1]], [p, q] = this.rec.par(e[1], quando), n = P.tweens.length;
-    if (!a?.alive || !p?.mode || !(idade < { oliver: 16, elgato: 10.5 }[a.skin])) return;
+    if (!a?.alive || !p?.mode || !(idade < { oliver: 16, elgato: 10.5, pegueogato: 60 }[a.skin])) return;
     try {
       this.coloca(a, p, q?.mode ? q : null, quando, quando, 0.01);
       if (a.skin === 'oliver' && idade > 1.6) { P.fly(a, P.add(makeHeli())); idade -= 1.6; } else this.apply(e);
       for (const w of P.tweens.slice(n)) w.t = idade;
+      if (a.skin === 'pegueogato') { const G = this.game.gatos.m.get(a); if (G && e[2]?.w === 'pega') { G.t = idade; G.vida -= idade; a.gatoT = idade > 2.2 ? null : idade; if (idade > 2.2) { a.pose = null; G.est = 'segue'; } } else if (G) G.est = 'segue'; }
       if (a.skin === 'elgato' && idade > 6.25) { P.update(0); a.flyT = 11.25 - idade; }
     } catch (x) { console.warn('replay', e[0], x); }
   }

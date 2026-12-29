@@ -1,18 +1,18 @@
 // Carros, motos (inclusive a motinha de recicláveis do Sapazana) e o caminhão-canhão que lança gente.
 import * as THREE from 'three';
-import { propMaterial } from './assets.js';
 import { part, box, ball, cyl, mat, arm } from './powers.js';
 import { rayWorld } from './actor.js';
 import { ROADS } from './layout.js';
+import { fazCarro, BANCOS } from './carros.js';
 
 const clamp = THREE.MathUtils.clamp;
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4();
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const KIND = {
-  car: { label: 'CARRO', max: 13.5, rev: 5, accel: 6, turn: 1.7, r: 1.15, h: 1.5, ram: 4, seat: 0.25 },
-  moto: { label: 'MOTO', max: 15.5, rev: 4, accel: 7.5, turn: 2.2, r: 0.55, h: 1.6, ram: 2.6, seat: 0.3 },
-  lanca: { label: 'LANÇADOR', max: 10, rev: 4, accel: 5, turn: 1.5, r: 1.2, h: 1.9, ram: 3.2, seat: 0 },
-  recy: { label: 'MOTINHA', max: 12.5, rev: 4, accel: 6.5, turn: 2.5, r: 0.5, h: 1.5, ram: 2.1, seat: 0.24 },
+  car: { label: 'CARRO', max: 13.5, rev: 5, accel: 6, turn: 1.7, r: 1.15, h: 1.5, ram: 4, seat: -0.03, raio: 0.36, bancos: BANCOS },
+  moto: { label: 'MOTO', max: 15.5, rev: 4, accel: 7.5, turn: 2.2, r: 0.55, h: 1.6, ram: 2.6, seat: 0.21, raio: 0.33, bancos: [{ x: 0, z: -0.2 }, { x: 0, z: -0.62 }] },
+  lanca: { label: 'LANÇADOR', max: 10, rev: 4, accel: 5, turn: 1.5, r: 1.2, h: 1.9, ram: 3.2, seat: 0, raio: 0.36, bancos: [{ x: 0, z: 0 }] },
+  recy: { label: 'MOTINHA', max: 12.5, rev: 4, accel: 6.5, turn: 2.5, r: 0.5, h: 1.5, ram: 2.1, seat: 0.16, raio: 0.3, bancos: [{ x: 0, z: -0.2 }, { x: 0, z: -0.6 }] },
 };
 // onde os veículos nascem (o ponto é puxado para a beira da estrada mais próxima)
 const SPOTS = [
@@ -24,7 +24,10 @@ const SPOTS = [
 // lançador: altura em graus e força de 0 a 1
 export const LANCA = { min: 12, max: 82, v0: 14, v1: 46, g: 17, cool: 2.5 };
 const EIXO = { y: 1.28, z: -0.62, len: 1.95 }; // onde o cano gira e o comprimento dele
-const CARS = ['carSedan', 'carWagon', 'carHatch'];
+const ESTILOS = ['conv', 'jipe'];
+const TEMPO = { car: [1.5, 0.95], moto: [0.95, 0.6], recy: [0.95, 0.6], lanca: [0.95, 0] }; // entrar e sair, em segundos
+const liso = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const mix = THREE.MathUtils.lerp;
 const TINTS = ['#e63946', '#3b5bff', '#ffd23f', '#1fa87c', '#8d6bff', '#f4f1ea'];
 
 function roadSpot(x, z) {
@@ -52,16 +55,17 @@ function wheel(parent, x, y, z, r, tire = '#1d1c22') {
 
 function makeMoto(color) {
   const g = new THREE.Group();
-  const wheels = [wheel(g, 0, 0.33, 0.68, 0.25), wheel(g, 0, 0.33, -0.62, 0.25)];
-  part(g, box(0.24, 0.24, 0.62), '#2b2a33', 0, 0.45, 0);
+  const wheels = [wheel(g, 0, 0.33, 0.68, 0.25), wheel(g, 0, 0.33, -0.78, 0.25)];
+  part(g, box(0.24, 0.24, 0.74), '#2b2a33', 0, 0.45, -0.06);
   part(g, ball(0.2, 14), color, 0, 0.68, 0.18).scale.set(0.95, 0.8, 1.5);
-  part(g, box(0.24, 0.1, 0.66), '#18171c', 0, 0.68, -0.32);
-  part(g, box(0.2, 0.14, 0.34), color, 0, 0.6, -0.74);
+  part(g, box(0.24, 0.1, 0.5), '#18171c', 0, 0.68, -0.2); part(g, box(0.22, 0.12, 0.46), '#18171c', 0, 0.71, -0.66);
+  part(g, box(0.2, 0.14, 0.5), color, 0, 0.58, -0.78); part(g, box(0.16, 0.05, 0.03), '#c4161c', 0, 0.62, -1.04);
+  for (const s of [-1, 1]) part(g, box(0.12, 0.03, 0.05), '#18171c', s * 0.19, 0.36, -0.5);
   for (const s of [-0.09, 0.09]) part(g, box(0.05, 0.68, 0.05), '#c7cbd1', s, 0.64, 0.6).rotation.x = -0.38;
-  part(g, box(0.66, 0.05, 0.05), '#c7cbd1', 0, 0.98, 0.45);
-  for (const s of [-0.33, 0.33]) part(g, box(0.1, 0.075, 0.075), '#18171c', s, 0.98, 0.45);
+  part(g, box(0.66, 0.05, 0.05), '#c7cbd1', 0, 1.0, 0.35); part(g, box(0.16, 0.045, 0.16), '#c7cbd1', 0, 0.985, 0.42);
+  for (const s of [-0.33, 0.33]) part(g, box(0.1, 0.075, 0.075), '#18171c', s, 1.0, 0.35);
   part(g, ball(0.11, 10), '#fff6c8', 0, 0.82, 0.62, { emissive: '#8a7430' });
-  part(g, cyl(0.055, 0.07, 0.7, 8), '#9aa0a8', 0.17, 0.34, -0.48).rotation.x = Math.PI / 2;
+  part(g, cyl(0.055, 0.07, 0.7, 8), '#9aa0a8', 0.17, 0.34, -0.62).rotation.x = Math.PI / 2;
   return { g, wheels };
 }
 
@@ -110,12 +114,12 @@ export function recycledParts() {
   for (const z of [0.6, -0.56]) piece(0, 0.3, z, (p) => { p.userData.wheel = wheel(p, 0, 0, 0, 0.22, '#2e2b2b'); });
   piece(0, 0.42, 0.05, (p) => bottle(p, 0, Math.PI / 2));
   for (const s of [-0.12, 0.12]) piece(s, 0.42, -0.28, (p) => bottle(p, 0, Math.PI / 2, '#7fe0a0'));
-  piece(0, 0.62, -0.26, (p) => { part(p, box(0.3, 0.13, 0.52), '#b98a54'); part(p, box(0.31, 0.135, 0.07), '#e8d2a8'); });
+  piece(0, 0.62, -0.4, (p) => { part(p, box(0.3, 0.13, 0.82), '#b98a54'); part(p, box(0.31, 0.135, 0.07), '#e8d2a8'); });
   piece(0, 0.62, 0.2, (p) => can(p, '#e2402a'));
   piece(0, 0.78, 0.22, (p) => can(p, '#3b5bff'));
   for (const s of [-0.09, 0.09]) piece(s, 0.6, 0.52, (p) => { part(p, box(0.045, 0.62, 0.045), '#8a5a36').rotation.x = -0.34; });
-  piece(0, 0.91, 0.4, (p) => { part(p, cyl(0.028, 0.028, 0.66, 8), '#9aa0a8').rotation.z = Math.PI / 2; });
-  for (const s of [-0.33, 0.33]) piece(s, 0.91, 0.4, (p) => { part(p, cyl(0.045, 0.045, 0.1, 8), s < 0 ? '#e2402a' : '#ffd23f').rotation.z = Math.PI / 2; });
+  piece(0, 0.94, 0.33, (p) => { part(p, cyl(0.028, 0.028, 0.66, 8), '#9aa0a8').rotation.z = Math.PI / 2; });
+  for (const s of [-0.33, 0.33]) piece(s, 0.94, 0.33, (p) => { part(p, cyl(0.045, 0.045, 0.1, 8), s < 0 ? '#e2402a' : '#ffd23f').rotation.z = Math.PI / 2; });
   piece(0, 0.76, 0.56, (p) => { part(p, cyl(0.12, 0.07, 0.13, 12), '#ffd23f').rotation.x = Math.PI / 2; part(p, ball(0.07, 10), '#fff6c8', 0, 0, 0.06, { emissive: '#8a7430' }); });
   return list;
 }
@@ -126,8 +130,6 @@ export class Vehicles {
     this.root = new THREE.Group();
     game.root.add(this.root);
     this.list = [];
-    this.material = propMaterial();
-    this.tints = new Map();
     this.byId = new Map();
     this.shots = 0;
     let n = 0;
@@ -151,14 +153,10 @@ export class Vehicles {
   }
 
   add(kind, x, z, yaw, n = 0, parts = null, id = n) {
-    let g, wheels = [], barrel = null;
+    let g, wheels = [], barrel = null, extra = {};
     if (kind === 'car') {
-      const color = TINTS[n % TINTS.length];
-      let m = this.tints.get(color);
-      if (!m) { m = this.material.clone(); m.color.set(color).lerp(new THREE.Color('#ffffff'), 0.45); this.tints.set(color, m); }
-      const mesh = new THREE.Mesh(this.game.models.geometry(CARS[n % CARS.length]), m);
-      g = new THREE.Group();
-      g.add(mesh);
+      const c = fazCarro(ESTILOS[(n >> 1) % 2], ['#e63946', '#5f7d3a', '#3b5bff', '#d9a441', '#1fa87c', '#8d6bff'][n % 6]);
+      ({ g, wheels } = c); extra = { frente: c.frente, portas: c.portas, volante: c.volante, y0: c.y0 };
     } else if (kind === 'moto') {
       ({ g, wheels } = makeMoto(TINTS[(n * 5 + 1) % TINTS.length]));
     } else if (kind === 'lanca') {
@@ -173,7 +171,8 @@ export class Vehicles {
     g.position.copy(pos);
     g.rotation.y = yaw;
     this.root.add(g);
-    const v = { id, kind, k: KIND[kind], g, wheels, barrel, alt: 0.5, cool: 0, kick: 0, pos, yaw, speed: 0, vy: 0, driver: null, since: 0, hit: new Map() };
+    const v = { id, kind, k: KIND[kind], g, wheels, barrel, alt: 0.5, cool: 0, kick: 0, pos, yaw, speed: 0, vy: 0, hit: new Map(), y0: 0, esterco: 0, slope: 0, lean: 0, yawR: 0, abre: [0, 0, 0, 0], ...extra,
+      seats: KIND[kind].bancos.map(() => null), desde: KIND[kind].bancos.map(() => 0), get driver() { return this.seats[0]; } };
     if (barrel) barrel.rotation.x = -0.5;
     this.list.push(v);
     this.byId.set(id, v);
@@ -185,65 +184,94 @@ export class Vehicles {
     return w.colliders.supportY(x, z, 0.4, y, 0.7, w.terrain.heightAt(x, z));
   }
 
+  // veículo ao alcance com lugar para mim; o lugar fica em this.vaga
   near(a) {
     if (a.down) return null;
     let best = null, bd = 1e9;
     for (const v of this.list) {
-      if (v.driver) continue;
       const d = Math.hypot(v.pos.x - a.pos.x, v.pos.z - a.pos.z);
-      if (d < v.k.r + 1.5 && d < bd && Math.abs(v.pos.y - a.pos.y) < 1.8) { best = v; bd = d; }
+      if (d >= v.k.r + 1.7 || d >= bd || Math.abs(v.pos.y - a.pos.y) > 1.8 || Math.abs(v.speed) > 5) continue;
+      const s = this.lugar(v, a);
+      if (s >= 0) { best = v; bd = d; this.vaga = s; }
     }
     return best;
   }
-
-  // far: aconteceu em outro aparelho
-  enter(a, v, far = false, when = this.game.agora()) {
-    if (v.driver && v.driver !== a) {
-      // dois entraram juntos: fica quem chegou primeiro
-      if (v.since < when || (v.since === when && v.driver.id < a.id)) return;
-      this.exit(v.driver, true);
-    }
-    v.driver = a;
-    v.since = when;
-    a.vehicle = v;
-    a.mode = 'drive';
-    a.healing = null; a.reloadT = null; a.emote = null;
-    a.crouching = false;
-    a.pose = v.kind === 'car' ? null : v.kind === 'lanca' ? (b) => {
-      // dentro do cano, só do peito para cima do lado de fora
-      b.root.rotation.x = Math.PI / 2 - v.alt;
-      arm(b, 'L', 0.75, -0.45, 0.45, 0.35, 0.2, 0.9); arm(b, 'R', -0.75, -0.45, 0.45, -0.35, 0.2, 0.9);
-      b.head.rotation.x = v.alt - Math.PI / 2 + 0.25;
-    } : (b) => {
-      b.thighL.rotation.set(-1.35, 0, 0.22); b.thighR.rotation.set(-1.35, 0, -0.22);
-      b.shinL.rotation.set(1.3, 0, 0); b.shinR.rotation.set(1.3, 0, 0);
-      b.spine.rotation.x = 0.22;
-      b.armL.rotation.set(0, -1.25, -0.35); b.armR.rotation.set(0, 1.25, 0.35);
-      b.foreL.rotation.set(0, -0.2, 0); b.foreR.rotation.set(0, 0.2, 0);
-    };
-    if (a.isPlayer) { this.game.ctl.yaw = v.yaw; this.game.audio.reload(true); }
-    if (!far) this.game.manda('e', a.id, v.id, when);
+  // volante livre, ou o banco vazio mais perto quando quem está dentro é do meu time
+  lugar(v, a) {
+    if (v.seats.some((o) => o && o.team !== a.team)) return -1;
+    if (!v.seats[0]) return 0;
+    let m = -1, md = 1e9;
+    v.k.bancos.forEach((b, i) => { if (v.seats[i]) return; this.ponto(v, b.x * 2, 0, b.z, _o); const d = _o.distanceToSquared(a.pos); if (d < md) { md = d; m = i; } });
+    return m;
+  }
+  // ponto do veículo (x para a esquerda, z para a frente) no mundo
+  ponto(v, x, y, z, out) {
+    const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+    return out.set(v.pos.x + c * x + s * z, v.pos.y + y + Math.tan(v.slope) * z, v.pos.z - s * x + c * z);
   }
 
-  exit(a, far = false) {
+  // far: aconteceu em outro aparelho; seco: já estava dentro (sem animação)
+  enter(a, v, far = false, when = this.game.agora(), seat = v.seats[0] ? this.lugar(v, a) : 0, seco = false) {
+    if (seat < 0 || seat >= v.seats.length) return;
+    const o = v.seats[seat];
+    if (o && o !== a) {
+      // dois no mesmo banco: fica quem chegou primeiro
+      if (v.desde[seat] < when || (v.desde[seat] === when && o.id < a.id)) return;
+      this.exit(o, true);
+    }
+    const troca = a.vehicle === v;
+    if (a.vehicle) this.solta(a);
+    v.seats[seat] = a; v.desde[seat] = when;
+    a.vehicle = v; a.seat = seat;
+    // de onde ele vem, medido a partir do veículo
+    const dx = a.pos.x - v.pos.x, dz = a.pos.z - v.pos.z, s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+    a.entra = seco || troca ? null : { t: 0, dur: TEMPO[v.kind][0], x: dx * c - dz * s, z: dx * s + dz * c, y: a.pos.y - v.pos.y, yaw: angle(a.yaw - v.yaw) };
+    a.mode = 'drive';
+    a.healing = null; a.reloadT = null; a.emote = null; a.reviving = null;
+    a.crouching = false; a.intent.fire = a.intent.aim = false;
+    a.vel.set(0, 0, 0);
+    a.pose = (b) => this.pose(b, a);
+    if (a.isPlayer) { if (!seat) this.game.ctl.yaw = v.yaw; this.game.input.aim = false; this.game.audio.reload(true); }
+    if (!far) this.game.manda('e', a.id, v.id, when, seat);
+  }
+
+  // larga o banco sem avisar ninguém
+  solta(a) {
     const v = a.vehicle;
     if (!v) return;
-    v.driver = null;
-    a.vehicle = null;
-    a.pose = null;
-    if (!far) this.game.manda('x', a.id, v.id, +v.pos.x.toFixed(2), +v.pos.y.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3), +this.game.agora().toFixed(3));
+    if (v.seats?.[a.seat] === a) v.seats[a.seat] = null;
+    a.vehicle = null; a.seat = 0; a.entra = null; a.rumo = null; a.pose = null; a.passo = 0;
+  }
+
+  // sai com calma: abre a porta, levanta e fecha; em movimento, pula fora
+  sair(a) {
+    const v = a.vehicle;
+    if (!v) { a.mode = 'ground'; return; }
+    if (a.entra?.sai) return;
+    if (a.entra || Math.abs(v.speed) > 4 || !TEMPO[v.kind][1]) { this.exit(a); return; }
+    this.levanta(a);
+    this.game.manda('e', a.id, v.id, this.game.agora(), 9);
+  }
+  levanta(a) { const v = a.vehicle; if (v && !a.entra) { const b = v.k.bancos[a.seat], l = v.kind === 'car' ? Math.sign(b.x) : 1; a.entra = { sai: true, t: 0, dur: TEMPO[v.kind][1] || 0.1, x: l * (v.k.r + 0.6), z: b.z + 0.1, y: 0, yaw: l * 0.6 }; } }
+
+  exit(a, far = false) {
+    const v = a.vehicle, seat = a.seat;
+    if (!v) return;
+    this.solta(a);
+    if (!far) this.game.manda('x', a.id, v.id, +v.pos.x.toFixed(2), +v.pos.y.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3), +this.game.agora().toFixed(3), seat);
     if (!a.alive || a.remote) return;
     a.mode = 'ground';
-    const side = v.k.r + 0.55;
-    a.pos.set(v.pos.x, v.pos.y + 0.1, v.pos.z);
-    this.game.world.colliders.moveXZ(a.pos, Math.cos(v.yaw) * side, -Math.sin(v.yaw) * side, 0.34, 1.7, 0.55);
-    a.vel.set(0, 0, 0);
+    const b = v.k.bancos[seat], l = v.kind === 'car' ? Math.sign(b.x) : 1, car = v.kind === 'car', side = car ? 1.42 : v.k.r + 0.25, z = b.z + (car ? 0.32 : 0), s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+    a.pos.set(v.pos.x + s * z, v.pos.y + 0.1, v.pos.z + c * z);
+    this.game.world.colliders.moveXZ(a.pos, c * side * l, -s * side * l, 0.34, 1.7, 0.55);
+    a.vel.set(s * v.speed * 0.5, 0, c * v.speed * 0.5);
   }
   // alguém de outro aparelho largou o veículo aqui
   leave(id, x, y, z, yaw) {
     const v = this.byId.get(id);
     if (!v || (v.driver && !v.driver.remote)) return;
     if (v.driver) this.exit(v.driver, true);
+    v.desde[0] = 0;
     v.pos.set(x, y, z); v.yaw = yaw; v.speed = 0;
   }
 
@@ -260,7 +288,7 @@ export class Vehicles {
   // BUM: joga quem está no cano na altura e na força escolhidas
   launch(a, forca = this.aim.forca) {
     const v = a.vehicle, g = this.game;
-    if (!v || v.kind !== 'lanca' || v.cool > 0) return false;
+    if (!v || v.kind !== 'lanca' || v.cool > 0 || a.entra) return false;
     const from = this.bore(v, 0.9), vel = this.muzzleVel(v, forca);
     this.exit(a);
     a.mode = 'launch';
@@ -320,9 +348,95 @@ export class Vehicles {
     if (hard && a.isPlayer) g.ctl.shake = 0.12;
   }
 
+  // entrando ou saindo: anda até a porta, abre, senta e fecha (na moto, passa a perna por cima)
+  passo(v, a, i, dt) {
+    const e = a.entra, k = v.k, b = k.bancos[i], g = this.game, car = v.kind === 'car', l = car ? Math.sign(b.x) : e.x < 0 && !e.sai ? -1 : 1;
+    e.t += dt; e.lado = l;
+    const u = Math.min(1, e.t / e.dur), w = e.sai ? 1 - u : u, som = (n, q, fn) => { if (!e[n] && u >= q) { e[n] = true; if (g.camDist(v.pos) < 40) fn(); } };
+    let x, z, y, yaw;
+    if (v.kind === 'lanca') { // sobe na caçamba e escorrega para dentro do cano
+      const p1 = liso(u, 0, 0.55), p2 = liso(u, 0.55, 1);
+      this.bore(v, mix(EIXO.len + 0.25, 0.9, p2), _o);
+      const s = Math.sin(v.yaw), c = Math.cos(v.yaw), X = v.pos.x + c * e.x + s * e.z, Z = v.pos.z - s * e.x + c * e.z;
+      a.pos.set(mix(X, _o.x, p1), mix(v.pos.y + e.y, _o.y, p1) + Math.sin(p1 * Math.PI) * 1.1, mix(Z, _o.z, p1));
+      a.rumo = v.yaw + e.yaw * (1 - p1); a.pitch = v.alt; if (!a.isPlayer) a.yaw = v.yaw; e.senta = p1; a.passo = 0;
+      som('s1', 0.05, () => g.audio.swing(a.pos, a.isPlayer)); som('s2', 0.9, () => g.audio.clank(v.pos, a.isPlayer, 0.7));
+      if (u >= 1) a.entra = null;
+      return;
+    }
+    const fora = l * (car ? 1.42 : 0.62), pz = car ? b.z + 0.42 : b.z; // onde ele para, do lado de fora
+    if (car) {
+      const anda = e.sai ? 1 : liso(u, 0, 0.24), senta = liso(w, 0.42, 0.78);
+      x = mix(mix(e.sai ? fora : e.x, fora, anda), b.x, senta); z = mix(mix(e.sai ? pz - 0.1 : e.z, pz, anda), b.z, liso(w, 0.36, 0.74)); y = mix(mix(e.y, 0, anda), k.seat + v.y0, senta) + Math.sin(senta * Math.PI) * 0.1;
+      yaw = mix(mix(e.sai ? l * -0.9 : e.yaw, -l * 2.0, anda), 0, liso(w, 0.44, 0.82)) * (e.sai ? 0.8 : 1); // de lado para a porta e depois vira para a frente
+      e.porta = e.sai ? liso(u, 0, 0.25) * (1 - liso(u, 0.72, 0.98)) : liso(u, 0.2, 0.42) * (1 - liso(u, 0.74, 0.94));
+      e.senta = senta; e.mao = e.sai ? 0 : liso(u, 0.12, 0.24) * (1 - liso(u, 0.36, 0.5)) + liso(u, 0.7, 0.8) * (1 - liso(u, 0.93, 1));
+      a.passo = !e.sai && u < 0.22 ? 3 : 0;
+      som('s1', e.sai ? 0.03 : 0.2, () => g.audio.clank(v.pos, a.isPlayer, 1.5)); som('s2', e.sai ? 0.95 : 0.92, () => { g.audio.clank(v.pos, a.isPlayer, 0.55); v.sus = -3; });
+    } else {
+      const anda = e.sai ? 1 : liso(u, 0, 0.28), sobe = liso(w, 0.34, 0.84);
+      x = mix(mix(e.sai ? fora : e.x, fora, anda), b.x, sobe); z = mix(e.sai ? b.z : e.z, b.z, anda); y = mix(mix(e.y, 0, anda), k.seat, sobe) + Math.sin(sobe * Math.PI) * 0.12;
+      yaw = mix(e.sai ? 0 : e.yaw, 0, liso(u, 0, 0.35));
+      e.perna = Math.sin(clamp((w - 0.3) / 0.55, 0, 1) * Math.PI); e.senta = sobe; e.mao = 0;
+      a.passo = !e.sai && u < 0.26 ? 3 : 0;
+      som('s1', 0.8, () => { if (!e.sai) { g.audio.clank(v.pos, a.isPlayer, 0.8); v.sus = -5; } });
+    }
+    this.ponto(v, x, y, z, a.pos);
+    a.rumo = v.yaw + yaw;
+    if (!a.isPlayer) a.yaw = a.rumo;
+    if (u < 1) return;
+    if (!e.sai) a.entra = null;
+    else if (!a.remote) { this.exit(a); a.saiuT = g.time + 0.8; }
+    else e.t = e.dur;
+  }
+
+  // corpo no banco: pernas dobradas, mãos no volante ou no guidão; o carona gira o tronco para mirar
+  pose(b, a) {
+    const v = a.vehicle, e = a.entra, kind = v?.kind, i = a.seat;
+    if (!v) return;
+    if (kind === 'lanca') {
+      const s = e ? e.senta : 1, alt = v.alt ?? 0.5;
+      b.root.rotation.x = (Math.PI / 2 - alt) * s;
+      arm(b, 'L', 0.75, -0.45 + (1 - s) * 1.2, 0.45, 0.35, 0.2 + (1 - s), 0.9); arm(b, 'R', -0.75, -0.45 + (1 - s) * 1.2, 0.45, -0.35, 0.2 + (1 - s), 0.9);
+      b.head.rotation.x = (alt - Math.PI / 2 + 0.25) * s;
+      if (s < 1) { b.thighL.rotation.x = -1.1 * Math.sin(s * Math.PI); b.shinL.rotation.x = 1.3 * Math.sin(s * Math.PI); }
+      return;
+    }
+    const s = e ? e.senta : 1, car = kind === 'car', L = (r, x, y, z) => r.set(mix(r.x, x, s), mix(r.y, y, s), mix(r.z, z, s)), st = v.esterco || 0;
+    b.root.rotation.x += -(v.slope || 0) * s; b.root.rotation.z += (car ? v.lean || 0 : v.lean || 0) * s;
+    if (car) {
+      L(b.thighL.rotation, -1.4, 0, 0.1); L(b.thighR.rotation, -1.4, 0, -0.1); L(b.shinL.rotation, 0.95, 0, 0); L(b.shinR.rotation, 0.88, 0, 0); L(b.footL.rotation, 0.1, 0, 0); L(b.footR.rotation, 0.2, 0, 0);
+      b.spine.rotation.x += -0.06 * s;
+      if (e && s < 1) { // a perna de dentro entra primeiro
+        const q = Math.sin(s * Math.PI), D = e.lado > 0 ? 'R' : 'L', O = e.lado > 0 ? 'L' : 'R';
+        b['thigh' + D].rotation.x -= 0.7 * q; b['shin' + D].rotation.x += 0.6 * q; b['thigh' + O].rotation.x += 0.35 * q; b.spine.rotation.x += 0.45 * q; b.head.rotation.x -= 0.2 * q;
+      }
+    } else {
+      L(b.thighL.rotation, -1.35, 0, 0.24); L(b.thighR.rotation, -1.35, 0, -0.24); L(b.shinL.rotation, 1.3, 0, 0); L(b.shinR.rotation, 1.3, 0, 0);
+      b.spine.rotation.x += (i ? 0.06 : 0.3) * s; b.chest.rotation.x += (i ? 0 : 0.1) * s; b.head.rotation.x -= (i ? 0 : 0.28) * s;
+      if (e) { const S = e.lado > 0 ? 'R' : 'L', q = e.perna; b['thigh' + S].rotation.x += 1.5 * q; b['thigh' + S].rotation.z += (S === 'R' ? 1 : -1) * 0.9 * q; b['shin' + S].rotation.x += 0.3 * q; b.spine.rotation.x += 0.35 * q; b.head.rotation.x -= 0.3 * q; }
+    }
+    // mão na maçaneta e na porta
+    if (e?.mao > 0.02) { const S = e.lado > 0 ? (e.senta > 0.5 ? 'L' : 'R') : (e.senta > 0.5 ? 'R' : 'L'), q = S === 'L' ? 1 : -1, m = e.mao; if (e.senta > 0.5) arm(b, S, q * 0.9, -0.25 * m, 0.5, q * 0.7, -0.1, 0.8); else arm(b, S, q * 0.3, -0.5, 0.8, q * -0.1, -0.05, 1); }
+    if (!i && s > 0.7 && !(e?.mao > 0.02)) {
+      if (car) { arm(b, 'L', 0.12, -0.5, 0.85, -0.2, 0.22 - st * 0.35, 0.95); arm(b, 'R', -0.12, -0.5, 0.85, 0.2, 0.22 + st * 0.35, 0.95); }
+      else { arm(b, 'L', 0.5, -0.22, 0.85, 0.05, 0.12 - st * 0.1, 1); arm(b, 'R', -0.5, -0.22, 0.85, -0.05, 0.12 + st * 0.1, 1); }
+      b.head.rotation.y += -st * 0.35;
+    } else if (i && s > 0.7) {
+      const d = angle(a.yaw - (a.rumo ?? a.yaw));
+      if (a.wmesh?.visible) { b.spine.rotation.y += d * 0.45; b.chest.rotation.y += d * 0.55; }
+      else {
+        b.head.rotation.y += clamp(d, -1.2, 1.2) * 0.8; b.chest.rotation.y += clamp(d, -1, 1) * 0.2;
+        if (a.healing) { /* braços livres para comer */ }
+        else if (car) { arm(b, 'L', 0.35, -0.85, 0.3, -0.15, -0.45, 0.9); arm(b, 'R', -0.35, -0.85, 0.3, 0.15, -0.45, 0.9); }
+        else { arm(b, 'L', 0.3, -0.45, 0.8, -0.35, -0.1, 0.9); arm(b, 'R', -0.3, -0.45, 0.8, 0.35, -0.1, 0.9); }
+      }
+    }
+  }
+
   // pontinhos do caminho e o alvo no chão
   preview() {
-    const p = this.game.player, v = p.vehicle, on = !!(p.alive && p.mode === 'drive' && v?.kind === 'lanca' && v.cool <= 0 && !this.game.over);
+    const p = this.game.player, v = p.vehicle, on = !!(p.alive && p.mode === 'drive' && !p.entra && v?.kind === 'lanca' && v.cool <= 0 && !this.game.over);
     this.arc.visible = this.ring.visible = on;
     if (!on) return;
     const pos = this.bore(v, 0.9, _o), vel = this.muzzleVel(v, this.aim.forca, _n), w = this.game.world, dt = 0.075;
@@ -343,6 +457,9 @@ export class Vehicles {
   }
 
   // entrada do jogador: y acelera/freia, x vira
+  // o volante ficou livre: o carona passa para o banco da frente
+  assume(a) { const v = a.vehicle; if (v && a.seat > 0 && !v.seats[0] && !a.entra) this.enter(a, v, false, this.game.agora(), 0); }
+
   drive(a, mx, my, brake) {
     const inv = a.invertT > 0 ? -1 : 1;
     a.vehicle.input = { x: mx * inv, y: my * inv, brake };
@@ -353,13 +470,16 @@ export class Vehicles {
     for (const v of this.list) {
       const k = v.k;
       let a = v.driver;
-      if (a && (!a.alive || (a.mode !== 'drive' && !a.remote))) { v.driver = null; a.vehicle = null; a = null; }
+      for (const o of v.seats) if (o && (!o.alive || (o.mode !== 'drive' && !o.remote))) { const m = o.mode; this.solta(o); o.mode = m; }
+      a = v.driver;
+      const indo = a?.entra; // ainda entrando ou já saindo: ninguém no volante
       if (v.cool > 0) v.cool -= dt;
       const far = a && a.remote; // dirigido em outro aparelho: só acompanha
-      const inp = (a && !far && v.input) || { x: 0, y: 0, brake: false };
+      const inp = (a && !far && !indo && v.input) || { x: 0, y: 0, brake: !!indo };
       if (!a) v.input = null;
       const boost = a && a.boostT > 0 ? 1.2 : 1;
-      if (far) { v.speed = Math.hypot(a.vel.x, a.vel.z) * (a.vel.x * Math.sin(a.yaw) + a.vel.z * Math.cos(a.yaw) < 0 ? -1 : 1); }
+      const v0 = v.speed, yaw0 = v.yaw;
+      if (far && !indo) { v.speed = Math.hypot(a.vel.x, a.vel.z) * (a.vel.x * Math.sin(a.yaw) + a.vel.z * Math.cos(a.yaw) < 0 ? -1 : 1); }
       else if (inp.brake) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), 24 * dt);
       else if (inp.y > 0.12) v.speed += (v.speed < 0 ? 24 : k.accel) * inp.y * dt;
       else if (inp.y < -0.12) v.speed += (v.speed > 0 ? 24 : k.accel * 0.6) * inp.y * dt;
@@ -369,13 +489,13 @@ export class Vehicles {
       if (Math.abs(v.speed) > 8 && g.camDist(v.pos) < 50 && Math.random() < 0.6 && (fd > 0.05 || g.clima.e.molha > 0.5)) g.effects.burst(_o.set(v.pos.x - Math.sin(v.yaw) * 1.2, v.pos.y + fd + 0.1, v.pos.z - Math.cos(v.yaw) * 1.2), fd > 0.1 ? 6 : 2, ['#dbe8f2', '#a9bccb', '#8a7a66'], { speed: 3, up: 2, size: 0.09, life: 0.5, g: 9 });
       const grip = clamp(v.speed / 6, -1, 1);
       v.yaw -= inp.x * k.turn * grip * dt;
-      if (far) {
+      if (far && !indo) {
         v.yaw = a.yaw;
         if (v.kind === 'lanca') { v.alt = a.pitch; this.bore(v, 0.9, _o); v.pos.set(v.pos.x + a.pos.x - _o.x, v.pos.y + a.pos.y - _o.y, v.pos.z + a.pos.z - _o.z); }
-        else { const back = v.kind === 'car' ? 0 : 0.2; v.pos.set(a.pos.x + Math.sin(v.yaw) * back, a.pos.y - k.seat, a.pos.z + Math.cos(v.yaw) * back); }
+        else { const b = k.bancos[0], s = Math.sin(v.yaw), c = Math.cos(v.yaw); v.pos.set(a.pos.x - c * b.x - s * b.z, a.pos.y - k.seat - v.y0 - Math.tan(v.slope) * b.z, a.pos.z + s * b.x - c * b.z); }
       }
 
-      const moving = !far && Math.abs(v.speed) > 0.05;
+      const moving = (!far || indo) && Math.abs(v.speed) > 0.05;
       if (moving) {
         const dx = Math.sin(v.yaw) * v.speed * dt, dz = Math.cos(v.yaw) * v.speed * dt;
         const x0 = v.pos.x, z0 = v.pos.z;
@@ -385,17 +505,25 @@ export class Vehicles {
         else if (done < want * 0.55) v.speed *= -0.2; // bateu
       }
       const gy = this.ground(v.pos.x, v.pos.z, v.pos.y + 0.3);
-      if (far) v.vy = 0;
+      if (far && !indo) v.vy = 0;
       else if (v.pos.y > gy + 0.12) { v.vy -= 22 * dt; v.pos.y = Math.max(gy, v.pos.y + v.vy * dt); }
       else { v.pos.y = gy; v.vy = 0; }
       v.g.position.copy(v.pos);
-      v.g.visible = v.driver === g.player || g.camDist(v.pos) < g.view + 30; // longe, dentro da névoa, não precisa desenhar
+      v.g.visible = v.seats.includes(g.player) || g.camDist(v.pos) < g.view + 30; // longe, dentro da névoa, não precisa desenhar
       const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
       const slope = Math.atan2(terrain.heightAt(v.pos.x + s, v.pos.z + c) - terrain.heightAt(v.pos.x - s, v.pos.z - c), 2);
-      const lean = v.kind === 'car' || v.kind === 'lanca' ? 0 : inp.x * clamp(Math.abs(v.speed) / k.max, 0, 1) * 0.4;
-      v.g.rotation.set(-slope, v.yaw, lean);
-      for (const w of v.wheels) w.rotation.x += v.speed * dt * 3.6;
-
+      v.slope += (slope - v.slope) * Math.min(1, dt * 12);
+      // direção, curva e suspensão: o carro mergulha na freada e aderna na curva
+      const giro = angle(v.yaw - yaw0) / Math.max(dt, 0.004), sus = clamp((v.speed - v0) / Math.max(dt, 0.004), -14, 9);
+      v.yawR += (giro - v.yawR) * Math.min(1, dt * 8);
+      v.esterco += ((far ? clamp(-v.yawR * 2.4 / Math.max(3, Math.abs(v.speed)), -1, 1) : inp.x) - v.esterco) * Math.min(1, dt * 9);
+      v.sus = (v.sus || 0) + (sus - (v.sus || 0)) * Math.min(1, dt * 6);
+      const duas = v.kind === 'moto' || v.kind === 'recy';
+      v.lean = duas ? v.esterco * clamp(Math.abs(v.speed) / k.max, 0, 1) * 0.4 : -v.yawR * v.speed * 0.0035;
+      v.g.rotation.set(-v.slope - v.sus * (duas ? 0.004 : 0.0045), v.yaw, v.lean);
+      for (const w of v.wheels) w.rotation.x += (v.speed * dt) / (k.raio || 0.33);
+      if (v.frente) for (const w of v.frente) w.rotation.y = -v.esterco * 0.48;
+      if (v.volante) v.volante.rotation.z = v.esterco * 1.5;
       if (v.barrel) {
         // o cano acompanha a altura escolhida e dá um coice no tiro
         const want = a ? (far ? a.pitch : (this.aim.alt * Math.PI) / 180) : 0.5;
@@ -404,18 +532,25 @@ export class Vehicles {
         v.barrel.rotation.x = -v.alt + slope;
         v.barrel.scale.z = 1 - v.kick * 0.28;
       }
-      if (a && !far && v.kind === 'lanca') {
+      if (a && !far && !indo && v.kind === 'lanca') {
         this.bore(v, 0.9, a.pos);
         a.yaw = v.yaw; a.pitch = v.alt;
         a.vel.set(s * v.speed, 0, c * v.speed);
-      } else if (a && !far) {
-        a.pos.set(v.pos.x - s * (v.kind === 'car' ? 0 : 0.2), v.pos.y + k.seat, v.pos.z - c * (v.kind === 'car' ? 0 : 0.2));
-        a.yaw = v.yaw;
-        a.vel.set(s * v.speed, 0, c * v.speed);
-      }
+      } else v.seats.forEach((o, i) => {
+        if (!o || (v.kind === 'lanca' && !o.entra)) return;
+        if (o.entra) this.passo(v, o, i, dt);
+        else {
+          const b = k.bancos[i];
+          this.ponto(v, b.x, k.seat + v.y0, b.z, o.pos);
+          o.rumo = v.yaw; o.passo = 0;
+          if (!i) o.yaw = v.yaw;
+          o.vel.set(s * v.speed, 0, c * v.speed);
+        }
+      });
+      if (v.portas) v.portas.forEach((p, i) => { const o = v.seats[i]; v.abre[i] += ((o?.entra?.porta || 0) - v.abre[i]) * Math.min(1, dt * 16); p.rotation.y = -p.userData.lado * v.abre[i] * 1.15; });
       // atropelamento e gente encostando no veículo parado
       for (const o of g.actors) {
-        if (o === a || !o.alive || o.mode !== 'ground' || o.locked || (o.remote && (!a || far))) continue;
+        if (o === a || !o.alive || o.mode !== 'ground' || (!a && v.kind === 'car' && o.saiuT > g.time) || o.locked || (o.remote && (!a || far))) continue;
         const ox = o.pos.x - v.pos.x, oz = o.pos.z - v.pos.z, d = Math.hypot(ox, oz), min = k.r + 0.34;
         if (d >= min || Math.abs(o.pos.y - v.pos.y) > 1.5) continue;
         const nx = ox / (d || 1), nz = oz / (d || 1);
@@ -438,8 +573,6 @@ export class Vehicles {
 
   dispose() {
     this.game.audio.engine(0);
-    for (const m of this.tints.values()) m.dispose();
-    this.material.dispose();
     this.arc.geometry.dispose(); this.arc.material.dispose(); this.arc.dispose(); this.ring.geometry.dispose(); this.ring.material.dispose(); this.ring.children[0].geometry.dispose(); this.ring.children[0].material.dispose();
     this.list.length = 0;
   }

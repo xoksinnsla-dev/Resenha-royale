@@ -209,6 +209,15 @@ export class BotBrain {
       else this.setGoal(mate.pos.x, mate.pos.z, 'revive');
       return;
     }
+    // alguém do time no volante com banco livre: corre e sobe junto
+    const chofer = game.duo && !(t && this.visible && td < 18) ? game.mates(a).find((o) => o.alive && o.human && o.mode === 'drive' && o.seat === 0 && !o.entra?.sai && o.vehicle?.seats.length > 1 && o.vehicle.seats.includes(null) && Math.abs(o.vehicle.speed) < 4 && o.pos.distanceTo(a.pos) < 28) : null;
+    if (chofer) {
+      const v = chofer.vehicle, s = game.vehicles.lugar(v, a);
+      if (s > 0) {
+        if (Math.hypot(v.pos.x - a.pos.x, v.pos.z - a.pos.z) < v.k.r + 1.9) { game.vehicles.enter(a, v, false, game.agora(), s); this.goal = null; this.state = 'idle'; return; }
+        this.setGoal(v.pos.x, v.pos.z, 'ordem'); return;
+      }
+    }
     // ficha de quem morreu: pega e corre para o orelhão
     const vt = !(t && this.visible && td < 45) && game.time - a.lastHurt > 1.5 ? game.volta.plano(a) : null;
     if (vt) { if (vt.parado) { this.state = 'liga'; this.goal = null; } else this.setGoal(vt.x, vt.z, 'ordem'); return; }
@@ -269,6 +278,32 @@ export class BotBrain {
         if (game.world.nav.walkable(x, z) && Math.hypot(x - zone.cx, z - zone.cz) < zone.r * 0.85) break;
       }
       this.setGoal(x, z, 'wander');
+    }
+  }
+
+  // bot no banco do carona: olha em volta, atira e desce quando quem dirige desce
+  carona(dt) {
+    const a = this.a, it = a.intent, g = this.game, v = a.vehicle;
+    it.x = it.z = 0; it.jump = it.fire = it.sprint = it.aim = it.crouch = it.reload = false;
+    if (!v || a.entra) return;
+    const d = v.seats[0];
+    if (!d || d.entra?.sai || d.team !== a.team || !d.human) { this.desceT = (this.desceT ?? 0.25 + a.seat * 0.2) - dt; if (this.desceT <= 0) { this.desceT = null; g.vehicles.sair(a); } return; }
+    this.desceT = null;
+    this.think -= dt;
+    if (this.think <= 0) { this.think = rnd(0.2, 0.35); this.perceive(); if (this.target && this.visible) this.chooseWeapon(a.pos.distanceTo(this.target.pos)); }
+    const t = this.target, w = a.weapon;
+    if (t?.alive && this.visible && w) {
+      const { d: longe, off } = this.aim(dt), def = WEAPONS[w.type];
+      this.react -= dt;
+      if (this.react <= 0 && longe < def.range * 0.9 && off < 0.3) {
+        if (this.pauseT > 0) this.pauseT -= dt;
+        else { it.fire = true; this.burstT += dt; if (this.burstT > (def.rate > 3 ? 0.7 : 0.05)) { this.burstT = 0; this.pauseT = rnd(0.35, 0.9); } }
+      }
+      if (w.mag === 0) a.startReload();
+    } else {
+      a.yaw += angleDiff(v.yaw + Math.sin(g.time * 0.6 + a.id) * 0.9 + (v.k.bancos[a.seat].x > 0 ? 0.4 : v.k.bancos[a.seat].x < 0 ? -0.4 : 0), a.yaw) * Math.min(1, dt * 2);
+      a.pitch *= 0.95;
+      if (w && a.reloadT == null && w.mag < WEAPONS[w.type].mag * 0.6) a.startReload();
     }
   }
 
@@ -369,13 +404,17 @@ export class BotBrain {
         if (d < 14 && a.onGround && Math.random() < 0.18 * this.skill) it.jump = true;
         this.duck = d > 22 && Math.random() < 0.3;
       }
-      const fwd = d > pref * 1.35 ? 1 : d < pref * 0.6 ? -0.8 : 0;
+      // inimigo caído e perto: alguns vão até ele para finalizar
+      const caca = t.down && d < 9 && this.skill > 0.85 && !game.actors.some((o) => o !== t && o.alive && !o.down && o.team !== a.team && o.mode === 'ground' && o.pos.distanceTo(a.pos) < 14);
+      if (caca && game.finaliza.alvo(a) === t && this.react <= 0 && game.finaliza.comeca(a, t)) return;
+      const fwd = caca ? 1 : d > pref * 1.35 ? 1 : d < pref * 0.6 ? -0.8 : 0;
       it.x = (dx / l) * fwd + (dz / l) * this.strafe * 0.8;
       it.z = (dz / l) * fwd - (dx / l) * this.strafe * 0.8;
       if (!game.world.nav.walkable(a.pos.x + it.x * 1.2, a.pos.z + it.z * 1.2)) { this.strafe *= -1; it.x *= 0.2; it.z *= 0.2; }
       it.crouch = !!this.duck && fwd === 0;
       it.aim = d > 18;
-      if (this.react <= 0 && this.visible) {
+      if (caca) { it.x = dx / l; it.z = dz / l; it.crouch = it.aim = false; }
+      if (this.react <= 0 && this.visible && !caca) {
         if (!w) { if (d < 1.9) it.fire = true; }
         else {
           const def = WEAPONS[type];

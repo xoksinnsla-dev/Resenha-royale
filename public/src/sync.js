@@ -30,14 +30,14 @@ export function empacota(d, o, a) {
   d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
   d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
   d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)));
-  d.setUint16(o + 17, a.vehicle ? a.vehicle.id + 1 : 0, true);
+  d.setUint16(o + 17, a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0, true); // veículo e banco
 }
 export function abrePacote(d, o, t) {
-  const f = d.getUint8(o + 12), w = d.getUint8(o + 13);
+  const f = d.getUint8(o + 12), w = d.getUint8(o + 13), vb = d.getUint16(o + 17, true);
   return {
     t, x: d.getInt16(o + 1, true) / 100, y: d.getInt16(o + 3, true) / 100, z: d.getInt16(o + 5, true) / 100,
     yaw: d.getUint16(o + 7, true) / 65535 * TAU, pitch: d.getInt8(o + 9) / 80, vx: d.getInt8(o + 10) / 2.5, vz: d.getInt8(o + 11) / 2.5,
-    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: d.getUint16(o + 17, true) - 1,
+    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: d.getUint8(o + 16), v: (vb & 4095) - 1, lug: vb >> 12,
   };
 }
 // guarda um estado já aberto (c) com o lugar de m
@@ -46,7 +46,7 @@ export function fechaPacote(d, o, i, m, c) {
   d.setUint8(o, i); pos(1, m.x); pos(3, m.y); pos(5, m.z);
   d.setUint16(o + 7, Math.round((((m.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
   curto(9, m.pitch * 80); curto(10, m.vx * 2.5); curto(11, m.vz * 2.5);
-  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em); d.setUint16(o + 17, c.v + 1, true);
+  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12), true);
 }
 // entre dois momentos p e q: curva suave que respeita a velocidade nas pontas
 export function meio(p, q, rt, out) {
@@ -197,7 +197,9 @@ export class Sync {
     const { x, y, z, vx, vy, vz, yaw, pitch } = meio(p, q, rt, _o);
     const c = q && rt >= q.t ? q : p;
     // já avisou que desceu do veículo: pacote velho não coloca de volta
-    if (!a.cineHold) this.setMode(a, c.mode === 'drive' && c.t <= (a.outT ?? -1) ? 'ground' : c.mode, c.v, now);
+    // e o contrário: já avisou que entrou, e este pacote ainda é de quando estava a pé
+    if (a.vehicle && c.mode !== 'drive' && c.t <= a.vehicle.desde[a.seat] + 0.03) return;
+    if (!a.cineHold) this.setMode(a, c.mode === 'drive' && c.t <= (a.outT ?? -1) ? 'ground' : c.mode, c.v, now, c.lug);
     if (!a.cineHold && a.mode !== 'plane') {
       a.pos.set(x, y, z);
       a.vel.set(vx, vy, vz);
@@ -223,11 +225,12 @@ export class Sync {
     if (w & 128) { const who = this.game.mates(a).filter((m) => m.alive && m.down).sort((m, n) => m.pos.distanceToSquared(a.pos) - n.pos.distanceToSquared(a.pos))[0]; if (who) { a.reviving ||= { who, t: 0 }; a.reviving.t += dt; } } else a.reviving = null;
   }
 
-  setMode(a, m, vid, now) {
+  setMode(a, m, vid, now, lug = 0) {
     const g = this.game;
     if (m === 'drive') {
       const v = g.vehicles.byId.get(vid);
-      if (v && a.vehicle !== v && (!v.driver || v.driver.remote)) { if (a.vehicle) g.vehicles.exit(a, true); if (v.driver) g.vehicles.exit(v.driver, true); g.vehicles.enter(a, v, true, now); }
+      // o aviso de entrada ou de troca de banco pode ter chegado antes deste pacote
+      if (v && (a.vehicle !== v || (a.seat !== lug && !a.entra && now - v.desde[a.seat] > 1.2))) { const o = v.seats[lug]; if (!o || o.remote) { if (o && o !== a) g.vehicles.exit(o, true); g.vehicles.enter(a, v, true, now, lug, true); } }
     } else if (a.vehicle) g.vehicles.exit(a, true);
     const old = a.mode;
     if (old === m) return;
@@ -266,6 +269,8 @@ export class Sync {
       const kind = ev[10] || 'weapon';
       if (!g.loot.byId.has(ev[1]) && (kind === 'weapon' ? WEAPONS : kind === 'item' ? ITEMS : AMMO)[ev[2]]) g.loot.add(kind, ev[2], ev[5], ev[6], ev[7], { id: ev[1], rarity: ev[3] & 3, mag: ev[4], ...(ev[11] ? { queda: Math.min(40, ev[11]) } : { toss: [ev[8], ev[9], 3] }) });
     } else if (k === 'm') g.ev.cai(ev[1], ev[2]);
+    else if (k === 'F') { const F = g.finaliza; if (!a?.remote) return; if (ev[2] < 0) { if (a.fin) F.larga(a.fin, true); } else if (A[ev[2]]?.down) F.comeca(a, A[ev[2]], true, Number(ev[3]) || 0); }
+    else if (k === 'S') { const c = g.caixas.l[ev[2]]; if (c && a) { if (ev[3] < 0) g.caixas.desliga(c, a, true); else g.caixas.liga(a, c, ev[3], true); } }
     else if (k === 'g') { if (a?.remote && A[ev[2]]) g.volta.pega(a, A[ev[2]], true); }
     else if (k === 'v') { const m = A[ev[2]]; if (!m) return; if (g.x4) { if (m.remote) g.x4.renasce(m, ev[3], ev[4]); } else g.volta.renasce(m, ev[3], ev[4], a); }
     else if (k === 'Y') g.chefe.chega(ev[1], ev[2]);
@@ -280,8 +285,8 @@ export class Sync {
     else if (k === 'p') { if (a?.remote) g.powers.replay(a, ev[2]); }
     else if (k === 'n') { if (a?.remote && a.alive) g.powers.number(a, ev[2], _v.set(ev[3], ev[4], ev[5]), new THREE.Vector3(ev[6], ev[7], ev[8])); }
     else if (k === 'c') { if (a?.remote) g.powers.beginCine(a, A[ev[2]] || null); }
-    else if (k === 'e') { const v = g.vehicles.byId.get(ev[2]); if (a?.remote && a.alive && v) g.vehicles.enter(a, v, true, ev[3]); }
-    else if (k === 'x') { if (a?.remote) { a.outT = ev[7] ?? this.now(); if (a.vehicle) g.vehicles.exit(a, true); } g.vehicles.leave(ev[2], ev[3], ev[4], ev[5], ev[6]); }
+    else if (k === 'e') { const v = g.vehicles.byId.get(ev[2]); if (a?.remote && a.alive && v) { if (ev[4] === 9) { if (a.vehicle === v) g.vehicles.levanta(a); } else g.vehicles.enter(a, v, true, ev[3], ev[4] || 0); } }
+    else if (k === 'x') { if (a?.remote) { a.outT = ev[7] ?? this.now(); if (a.vehicle) g.vehicles.exit(a, true); } if (!ev[8]) g.vehicles.leave(ev[2], ev[3], ev[4], ev[5], ev[6]); }
     else if (k === 'l') { const v = g.vehicles.byId.get(ev[2]); if (a?.remote && v) { a.outT = ev[3] ?? this.now(); g.vehicles.exit(a, true); g.vehicles.boom(v, false); } }
     else if (k === 'a') { if (a?.remote) g.packs.find((x) => x.a === a)?.rescue(); }
   }

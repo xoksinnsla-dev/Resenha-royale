@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { createCharacter } from './characters.js';
 import { Animator } from './animator.js';
 import { weaponMesh, weaponMeta } from './weapons.js';
+import { engatinha, poseVitima, BOTE } from './caido.js';
 import { WEAPONS, FISTS, RARITY, ITEMS, MOVE, DOWN } from './config.js';
 
 const _a = new THREE.Vector3(), _d = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _end = new THREE.Vector3(), _m = new THREE.Vector3();
@@ -43,6 +44,7 @@ export class Actor {
     this.healSel = null; // cura escolhida pelo jogador
     this.face = this.feet = 0; this.lastYaw = 0; this.pvx = this.pvz = 0; this.idleT = 0; this.turning = false; this.slowT = 0;
     this.mode = 'ground';
+    this.vehicle = null; this.seat = 0; this.entra = null; this.rumo = null; this.passo = 0;
     this.intent = { x: 0, z: 0, sprint: false, jump: false, crouch: false, aim: false, fire: false, reload: false };
     this.aimPoint = new THREE.Vector3(0, 1.4, 10);
     this.reloadT = null;
@@ -66,6 +68,8 @@ export class Actor {
   }
 
   get weapon() { return this.cur >= 0 ? this.slots[this.cur] : null; }
+  // carona sentado: pode mirar, atirar e se curar
+  get carona() { return this.mode === 'drive' && this.seat > 0 && !this.entra; }
   get def() { const w = this.weapon; return w ? WEAPONS[w.type] : null; }
   eye(out) { return out.set(this.pos.x, this.pos.y + (this.crouching ? 1.02 : 1.42), this.pos.z); }
 
@@ -147,7 +151,7 @@ export class Actor {
   }
 
   startHeal(kind = this.bestHeal()) {
-    if (!kind || !this.items[kind] || this.healing || this.mode !== 'ground' || !this.alive || this.down) return false;
+    if (!kind || !this.items[kind] || this.healing || (this.mode !== 'ground' && !this.carona) || !this.alive || this.down) return false;
     this.healing = { kind, t: 0, dur: ITEMS[kind].time };
     this.reloadT = null;
     if (this.isPlayer) this.game.audio.heal(false);
@@ -162,7 +166,7 @@ export class Actor {
   physics(dt) {
     const M = this.game.ev.mod(this), it = this.intent, w = this.game.world, p = this.pos, v = this.vel;
     this.crouching = (it.crouch || this.down) && this.onGround;
-    let speed = this.down ? DOWN.speed : this.crouching || it.aim ? MOVE.walk : it.sprint ? MOVE.sprint : MOVE.run;
+    let speed = this.down ? DOWN.speed * (this.carga > 0 ? BOTE.forca : 1) : this.crouching || it.aim ? MOVE.walk : it.sprint ? MOVE.sprint : MOVE.run;
     if (this.healing) speed = MOVE.walk;
     speed *= M.vel;
     if (this.boostT > 0) speed *= 1.2;
@@ -206,6 +210,7 @@ export class Actor {
     }
     const g = this.groundAt();
     if (ny <= g || (this.onGround && v.y <= 0 && ny - g < 0.45)) {
+      if (this.down && !this.onGround) { v.x *= 0.45; v.z *= 0.45; this.game.effects.dust(_a.set(p.x, g + 0.05, p.z), 5); } // fim do bote: escorrega de barriga
       if (!this.onGround && v.y < -7.5) this.slowT = Math.min(0.5, -v.y * 0.035);
       if (!this.onGround && v.y < -5) {
         if (this.isPlayer) this.game.audio.land(v.y < -10);
@@ -304,7 +309,7 @@ export class Actor {
       if (this.remote) { if (from && !from.remote) net.hit(this, from, amount, info); return amount; }
       if (from?.remote) return 0;
     }
-    if (this.mode === 'drive' && this.vehicle?.kind === 'car' && !info.zone) amount *= 0.5; // a lataria protege
+    if (this.mode === 'drive' && this.vehicle?.kind === 'car' && !info.zone) amount *= 0.65; // a lataria protege do peito para baixo
     // armadura do Claude segura 40%, só depois de fechar; enquanto as peças encaixam, ele leva dano normal
     if (this.armor && !info.zone && (this.suitT == null || this.suitT > 5)) { amount *= 0.6; this.game.powers.clang(this); }
     let a = amount;
@@ -338,6 +343,7 @@ export class Actor {
   setDown(on) {
     this.down = on;
     this.reviving = null;
+    this.carga = 0;
     if (!on) { this.downBy = null; this.pose = null; this.char.bones.root.position.y = 0; return; }
     if (this.vehicle && !this.remote) this.game.vehicles.exit(this);
     this.healing = this.reloadT = this.emote = null;
@@ -361,9 +367,10 @@ export class Actor {
     this.emote = null;
     this.intent.fire = false;
     this.pose = null;
+    this.deJoelho = this.pego?.t > 1.5;
     this.down = false;
     this.reviving = null;
-    if (this.vehicle) { this.vehicle.driver = null; this.vehicle = null; }
+    this.game.vehicles.solta(this);
     if (killer && killer !== this) {
       const d = angleDiff(Math.atan2(killer.pos.x - this.pos.x, killer.pos.z - this.pos.z), this.face);
       this.fall = Math.abs(d) > 2.1 ? 1 : Math.abs(d) < 0.8 ? 0 : d > 0 ? 3 : 2;
@@ -383,6 +390,7 @@ export class Actor {
 
   // corpo e pés não giram colados na câmera: a cabeça vai primeiro, os pés dão passinhos depois
   turnBody(dt) {
+    if (this.mode === 'drive' && this.rumo != null) { this.lastYaw = this.yaw; this.yawRate = 0; this.lookYaw = 0; this.turning = false; this.face = this.feet = this.rumo; return; }
     const rate = angleDiff(this.yaw, this.lastYaw) / Math.max(dt, 0.004);
     this.lastYaw = this.yaw;
     this.yawRate = rate;
@@ -425,7 +433,7 @@ export class Actor {
     if (this.char.meshLow) { this.char.mesh.visible = !low; this.char.meshLow.visible = low; }
     if (this.char.lens) this.char.lens.visible = camDist < 30;
     const dead = this.mode === 'dead';
-    g.visible = this.mode !== 'plane' && this.mode !== 'heli' && !(this.mode === 'drive' && this.vehicle?.kind === 'car') && !(this.invisT > 0 && this.team !== this.game.player.team) && (this.isPlayer || camDist < view) && !(dead && this.deadTime > 2.8);
+    g.visible = this.mode !== 'plane' && this.mode !== 'heli' && !(this.invisT > 0 && this.team !== this.game.player.team) && (this.isPlayer || camDist < view) && !(dead && this.deadTime > 2.8);
     if (dead) {
       const before = this.deadTime;
       this.deadTime += dt;
@@ -445,7 +453,7 @@ export class Actor {
     const c = Math.cos(this.face), s = Math.sin(this.face);
     const sp = Math.hypot(this.vel.x, this.vel.z);
     const lx = this.vel.x * c - this.vel.z * s, lz = this.vel.x * s + this.vel.z * c;
-    const armed = w && !this.healing && !this.emote && !this.down && !this.reviving;
+    const armed = w && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !(this.gatoT < 2.1) && (this.mode !== 'drive' || this.carona);
     const ax = (this.vel.x - this.pvx) / step, az = (this.vel.z - this.pvz) / step;
     this.pvx = this.vel.x; this.pvz = this.vel.z;
     const walk = this.mode === 'ground' && !this.locked;
@@ -457,9 +465,9 @@ export class Actor {
     }
     this.anim.update(dt, {
       mode: this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' ? 'ground' : this.mode,
-      speed: this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' ? 0 : sp,
-      dirX: sp > 0.1 ? lx / sp : 0,
-      dirZ: sp > 0.1 ? lz / sp : 1,
+      speed: this.mode === 'drive' ? this.passo : this.mode === 'fly' || this.mode === 'launch' ? 0 : sp,
+      dirX: sp > 0.1 && this.mode !== 'drive' ? lx / sp : 0,
+      dirZ: sp > 0.1 && this.mode !== 'drive' ? lz / sp : 1,
       onGround: this.onGround || this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch',
       vy: this.vel.y,
       crouching: this.crouching,
@@ -475,10 +483,15 @@ export class Actor {
       emote: this.emote,
       emoteTime: this.emoteTime,
     });
-    if (this.down) crawl(this.char.bones, this.game.time, sp);
+    if (this.wmesh) this.wmesh.visible = !!(armed && (this.mode === 'ground' || this.carona) && !this.locked && !this.fin && !(this.gatoT < 2.1) && !this.acaraje && !(this.invisT > 0) && !(this.numsT > 0) && !(this.stunT > 0));
+    if (dead && this.deJoelho) { // caiu de joelhos: não levanta para tombar
+      const B = this.char.bones, w = 1 - THREE.MathUtils.smoothstep(this.deadTime, 0.1, 0.7);
+      B.root.position.y -= 0.33 * w; B.root.position.z += 0.1 * w; for (const S of ['L', 'R']) { B['thigh' + S].rotation.x += 0.1 * w; B['shin' + S].rotation.x += 1.4 * w; }
+    }
+    if (this.pego && this.alive) poseVitima(this.char.bones, this);
+    else if (this.down) engatinha(this.char.bones, this, this.game.time, sp);
     else if (this.reviving) kneelHelp(this.char.bones, this.game.time);
     else this.pose?.(this.char.bones);
-    if (this.wmesh) this.wmesh.visible = !!(armed && this.mode === 'ground' && !this.locked && !this.acaraje && !(this.invisT > 0) && !(this.numsT > 0) && !(this.stunT > 0));
     if (this.emote) this.emoteTime += dt;
   }
 
@@ -488,16 +501,6 @@ export class Actor {
   }
 }
 
-// caído: apoiado nos joelhos e nas mãos, engatinha
-function crawl(b, t, sp) {
-  const w = Math.sin(t * 7) * Math.min(1, sp);
-  b.root.position.y = -0.33;
-  b.spine.rotation.x = 0.95; b.chest.rotation.set(0.35, w * 0.12, 0); b.head.rotation.set(-0.85, 0, 0);
-  b.thighL.rotation.set(-1.15 + w * 0.3, 0, 0.12); b.thighR.rotation.set(-1.15 - w * 0.3, 0, -0.12);
-  b.shinL.rotation.set(1.85, 0, 0); b.shinR.rotation.set(1.85, 0, 0);
-  b.armL.rotation.set(0, -1.35 + w * 0.25, -0.25); b.armR.rotation.set(0, 1.35 + w * 0.25, 0.25);
-  b.foreL.rotation.set(0, -0.25, 0); b.foreR.rotation.set(0, 0.25, 0);
-}
 // levantando o parceiro: um joelho no chão, mãos trabalhando
 function kneelHelp(b, t) {
   const w = Math.sin(t * 9) * 0.12;
@@ -610,6 +613,8 @@ function shoot(game, actor, w, def) {
       h.head = h.head || best.head;
     } else if (wh.box?.wall) {
       game.powers.hitWall(wh.box.wall, def.dmg * mult);
+    } else if (wh.box?.caixa != null) {
+      game.caixas.tiro(actor, wh.box.caixa, def.dmg * mult);
     }
     if (!best && wh.kind && near) {
       _n.fromArray(wh.normal);

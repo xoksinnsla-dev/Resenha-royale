@@ -16,6 +16,7 @@ export const POWERS = {
   elgato: { label: 'CLAUDE', name: 'Armadura do Claude', cd: 45 },
   sapazana: { label: 'MOTO', name: 'Motinha reciclada', cd: 30 },
   tomate: { label: 'CANTAR', name: 'Cantoria', cd: 60 },
+  pegueogato: { label: 'GATO', name: 'Pegue o gato', cd: 50 },
   choraxx: { label: 'CHINELO', name: 'Chinelo teleguiado', cd: 16 },
 };
 const WALL = { max: 3, refill: 10, hp: 350, life: 30, width: 3.2, height: 2.2 };
@@ -198,7 +199,7 @@ function makeNumber(text) {
 }
 
 // ajoelhado, de cabeça baixa
-function kneel(b) {
+export function kneel(b) {
   b.root.position.y = -0.26;
   b.thighL.rotation.set(-0.08, 0, 0.06); b.thighR.rotation.set(-0.08, 0, -0.06);
   b.shinL.rotation.set(1.7, 0, 0); b.shinR.rotation.set(1.7, 0, 0);
@@ -410,7 +411,7 @@ export class Powers {
   // usada em outro aparelho: aqui acontece só o que se vê e se ouve
   replay(a, x) {
     if (!a.alive) return;
-    if (a.skin !== 'otto' || x.w === 'cake' || x.w === 'hold') this.announce(a);
+    if ((a.skin !== 'otto' || x.w === 'cake' || x.w === 'hold') && x.w !== 'ataca') this.announce(a);
     this[a.skin](a, null, x || {});
   }
 
@@ -847,6 +848,16 @@ export class Powers {
         else if (wh.box?.wall && !a.remote) this.hitWall(wh.box.wall, 12);
       }
     }
+  }
+
+  // Pegue o Gato: chama o gato para o colo; depois ele anda junto e ataca quem machucar o dono
+  pegueogato(a, target, x) {
+    const G = this.game.gatos;
+    if (x?.w === 'ataca') { const o = x.t === this.game.chefe.id ? this.game.chefe : this.game.actors[x.t]; if (o) G.ataca(a, o); return true; }
+    G.chama(a);
+    if (!x) this.extra = { w: 'pega' };
+    if (a.isPlayer) this.game.hud.banner('PEGUE O GATO!', 'Ele vai atrás de quem te atacar', '#7fc4ff', 2.2);
+    return true;
   }
 
   // Menino Sapazana: monta uma motinha com recicláveis em 0,5s
@@ -1603,6 +1614,7 @@ export class Powers {
         tomate: seen && d < 13 && !a.sang,
         choraxx: seen && d > 5 && d < 45,
         break: a.hp < 65,
+        pegueogato: (seen || hurt) && !g.gatos.m.has(a),
         juliano: seen && d < 13,
         principe: seen && d < 26 && Math.random() < 0.5,
         otto: a.hp < 60 || (seen && d < 28),
