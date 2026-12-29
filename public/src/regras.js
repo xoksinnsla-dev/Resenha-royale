@@ -28,7 +28,7 @@ export const HABILIDADES = {
   choraxx: 'Chinelo teleguiado: persegue o inimigo, faz curva e volta pro pé.',
   principe: 'Fica invisível 5 segundos e depois dá uma caneta que tira 40% da vida.',
   tomate: 'Canta, e todo mundo por perto fica de joelhos até a música acabar.',
-  elgato: 'Veste a armadura do Claude: voa, solta laser e segura 70% do dano.',
+  elgato: 'Veste a armadura do Claude: voa, solta laser e segura 40% do dano.',
 };
 
 // ---------------------------------------------------------------- R.P. (resenha points)

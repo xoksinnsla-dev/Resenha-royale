@@ -607,8 +607,7 @@ export class Powers {
     if (a.remote) return;
     let dmg = amount * (a.human ? 1 : this.game.botDamage * 0.7) * (this.game.pets?.damageBoost(a) || 1);
     dmg = Math.round(head ? dmg * 1.4 : dmg);
-    victim.damage(dmg, a, { weapon, head, slow });
-    this.game.onHit(a, victim, { dmg, head, point: point.clone() });
+    if (victim.damage(dmg, a, { weapon, head, slow })) this.game.onHit(a, victim, { dmg, head, point: point.clone() });
   }
 
   // El Gato: chama o Claude, veste a armadura, voa e solta laser
@@ -651,7 +650,14 @@ export class Powers {
       b.chest.rotation.set(-0.1 * up + 0.3 * charge - 0.07 * open + 0.06 * jolt, -0.14 * hand, 0);
       b.spine.rotation.set(0.12 * charge, 0, 0);
     };
+    let caiu = false;
     this.tween(END, (t) => {
+      if (caiu) return;
+      if (!a.alive || a.down) { // derrubado no meio da transformação: a armadura cai em pedaços
+        caiu = true; a.locked = false; a.pose = null;
+        for (const r of [...rings, wave]) r.visible = false;
+        return this.removeArmor(a);
+      }
       a.suitT = t;
       a.char.group.updateMatrixWorld(true);
       const near = this.near(a);
@@ -719,6 +725,7 @@ export class Powers {
       if (!a.remote) a.pos.y = gy + lift * lift * 1.5;
     }, () => {
       for (const r of [...rings, wave]) { this.root.remove(r); r.material.dispose(); }
+      if (caiu) return;
       a.locked = false;
       a.suitT = null;
       a.pose = null;
@@ -729,7 +736,7 @@ export class Powers {
       const beam = this.add(new THREE.Mesh(geo('beam', () => new THREE.CylinderGeometry(0.055, 0.055, 1, 8, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2)), glowMat('#ffb066', 0.95)));
       beam.visible = false;
       this.flyers.push({ a, beam, tick: 0 });
-      this.toast(a, 'Voando! Armadura segura 70% do dano', '#ffb066');
+      this.toast(a, 'Voando! Armadura segura 40% do dano', '#ffb066');
     });
     return true;
   }
@@ -768,7 +775,7 @@ export class Powers {
     for (let i = this.flyers.length - 1; i >= 0; i--) {
       const f = this.flyers[i], a = f.a;
       a.flyT -= dt;
-      if (!a.alive || a.flyT <= 0 || (a.mode !== 'fly' && !a.remote)) {
+      if (!a.alive || a.down || a.flyT <= 0 || (a.mode !== 'fly' && !a.remote)) {
         if (a.alive && a.mode === 'fly' && !a.remote) { a.mode = 'ground'; a.onGround = false; a.vel.y = 0; }
         a.pose = null;
         this.removeArmor(a);

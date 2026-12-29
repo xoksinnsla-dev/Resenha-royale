@@ -408,7 +408,7 @@ body.replay.x4 #feed{margin-top:42px}
 #vignette{position:absolute;inset:0;box-shadow:inset 0 0 90px 10px rgba(255,20,60,.75);opacity:0}
 #vignette.show{animation:dor .55s ease-out}
 @keyframes dor{0%{opacity:1}100%{opacity:0}}
-#scope{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,transparent 0 31vmin,rgba(5,5,10,.35) 31.2vmin,#05050a 33vmin)}
+#scope{position:absolute;inset:0;z-index:10;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0 31vmin,rgba(5,5,10,.35) 31.2vmin,#05050a 33vmin)}
 #scope::before,#scope::after{content:"";position:absolute;left:50%;top:calc(50% - 31vmin);width:2px;height:62vmin;margin-left:-1px;background:rgba(0,0,0,.85)}
 #scope::after{left:calc(50% - 31vmin);top:50%;width:62vmin;height:2px;margin:-1px 0 0}
 #prompt{position:absolute;left:50%;top:calc(50% + 52px);transform:translateX(-50%);background:var(--noite-a);border:2px solid var(--ouro);border-radius:10px;padding:5px 12px;font-size:13px;white-space:nowrap}
@@ -782,6 +782,7 @@ body.heli #touch [data-btn="jump"]{display:none}
 <div id="app" class="port">
   <canvas id="view" tabindex="0" aria-label="Jogo Resenha Royale"></canvas>
 
+  <div id="scope" class="hidden"></div>
   <div id="touch">
     <div id="joy"><i></i></div>
     <button type="button" data-btn="fire" aria-label="Atirar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5"/></svg></button>
@@ -801,9 +802,8 @@ body.heli #touch [data-btn="jump"]{display:none}
   <div id="gas" aria-hidden="true"><canvas></canvas></div>
   <div id="evfx" aria-hidden="true"></div>
   <div id="hud" class="hidden">
-    <div id="armor" class="hidden">ARMADURA −70% DE DANO</div>
+    <div id="armor" class="hidden">ARMADURA −40% DE DANO</div>
     <div id="vignette"></div>
-    <div id="scope" class="hidden"></div>
     <div id="invfx" class="hidden"><span>CONTROLES INVERTIDOS</span></div>
     <div id="dmgfx" class="hidden">+25% DE DANO</div>
     <div id="nums"></div>

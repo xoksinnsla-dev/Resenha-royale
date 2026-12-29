@@ -390,7 +390,7 @@ export class Chefe {
         const dx = v.pos.x - x, dz = v.pos.z - z, d = Math.hypot(dx, dz), m = R + v.k.r;
         if (d >= m) continue;
         col.moveXZ(v.pos, (dx / (d || 1)) * (m - d), (dz / (d || 1)) * (m - d), v.k.r, v.k.h, 0.5);
-        if (Math.abs(v.speed) > 7 && g.time - (this.bateu || -9) > 0.8) { this.bateu = g.time; const n = Math.round(Math.abs(v.speed) * 7); this.damage(n, v.driver); g.onHit(v.driver, this, { dmg: n, head: false, point: new THREE.Vector3(x, this.pos.y + 2, z) }); g.audio.impact(v.pos, v.driver === g.player); v.speed *= -0.35; }
+        if (Math.abs(v.speed) > 5 && g.time - (this.bateu || -9) > 0.8) { this.bateu = g.time; const n = Math.round(Math.abs(v.speed) * 11); this.damage(n, v.driver); g.onHit(v.driver, this, { dmg: n, head: false, point: new THREE.Vector3(x, this.pos.y + 2, z) }); g.audio.impact(v.pos, v.driver === g.player); v.speed *= -0.35; }
       }
     }
   }

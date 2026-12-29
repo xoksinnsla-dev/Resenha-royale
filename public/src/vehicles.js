@@ -9,10 +9,10 @@ const clamp = THREE.MathUtils.clamp;
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4();
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const KIND = {
-  car: { label: 'CARRO', max: 22, rev: 8, accel: 11, turn: 1.9, r: 1.15, h: 1.5, ram: 2.6, seat: 0.25 },
-  moto: { label: 'MOTO', max: 25, rev: 5, accel: 14, turn: 2.5, r: 0.55, h: 1.6, ram: 1.7, seat: 0.3 },
-  lanca: { label: 'LANÇADOR', max: 15, rev: 5, accel: 8, turn: 1.7, r: 1.2, h: 1.9, ram: 2.2, seat: 0 },
-  recy: { label: 'MOTINHA', max: 19, rev: 5, accel: 12, turn: 2.8, r: 0.5, h: 1.5, ram: 1.4, seat: 0.24 },
+  car: { label: 'CARRO', max: 13.5, rev: 5, accel: 6, turn: 1.7, r: 1.15, h: 1.5, ram: 4, seat: 0.25 },
+  moto: { label: 'MOTO', max: 15.5, rev: 4, accel: 7.5, turn: 2.2, r: 0.55, h: 1.6, ram: 2.6, seat: 0.3 },
+  lanca: { label: 'LANÇADOR', max: 10, rev: 4, accel: 5, turn: 1.5, r: 1.2, h: 1.9, ram: 3.2, seat: 0 },
+  recy: { label: 'MOTINHA', max: 12.5, rev: 4, accel: 6.5, turn: 2.5, r: 0.5, h: 1.5, ram: 2.1, seat: 0.24 },
 };
 // onde os veículos nascem (o ponto é puxado para a beira da estrada mais próxima)
 const SPOTS = [
@@ -420,7 +420,7 @@ export class Vehicles {
         if (d >= min || Math.abs(o.pos.y - v.pos.y) > 1.5) continue;
         const nx = ox / (d || 1), nz = oz / (d || 1);
         if (!o.remote) col.moveXZ(o.pos, nx * (min - d), nz * (min - d), 0.32, 1.7, 0.45);
-        if (a && !far && o.team !== a.team && Math.abs(v.speed) > 7 && g.time - (v.hit.get(o) ?? -9) > 1) {
+        if (a && !far && o.team !== a.team && Math.abs(v.speed) > 5 && g.time - (v.hit.get(o) ?? -9) > 1) {
           v.hit.set(o, g.time);
           const dmg = Math.round(Math.abs(v.speed) * k.ram * (a.human ? 1 : g.botDamage));
           if (!o.remote) col.moveXZ(o.pos, nx * 1.4, nz * 1.4, 0.32, 1.7, 0.45);

@@ -296,7 +296,7 @@ export class Actor {
 
   damage(amount, from, info = {}) {
     if (this.protT > 0 && !info.zone && !this.remote) return 0; // acabou de voltar no 4x4
-    if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force) || this.game.ev.imortal(this)) return 0;
+    if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force && this.suitT == null) || this.game.ev.imortal(this)) return 0;
     if (from && from !== this && from.team === this.team && !info.zone) return 0; // sem fogo amigo
     const net = this.game.net;
     if (net && !info.net) {
@@ -305,7 +305,8 @@ export class Actor {
       if (from?.remote) return 0;
     }
     if (this.mode === 'drive' && this.vehicle?.kind === 'car' && !info.zone) amount *= 0.5; // a lataria protege
-    if (this.armor && !info.zone) { amount *= 0.3; this.game.powers.clang(this); } // armadura do Claude segura 70%
+    // armadura do Claude segura 40%, só depois de fechar; enquanto as peças encaixam, ele leva dano normal
+    if (this.armor && !info.zone && (this.suitT == null || this.suitT > 5)) { amount *= 0.6; this.game.powers.clang(this); }
     let a = amount;
     const real = Math.min(amount, this.hp + (info.zone ? 0 : this.shield));
     if (!info.zone && !info.direct && this.shield > 0) {
@@ -621,7 +622,8 @@ function shoot(game, actor, w, def) {
   game.tirou(actor);
   for (const [victim, h] of hits) {
     const had = victim.shield;
-    victim.damage(h.dmg, actor, { head: h.head, weapon: def.name });
+    const pegou = victim.damage(h.dmg, actor, { head: h.head, weapon: def.name });
+    if (!pegou) { game.effects.impact(h.point, null, 'shield'); continue; } // imune: nada de número de dano que não valeu
     if (game.camDist(h.point) < 60) game.effects.impact(h.point, null, had > 0 ? 'shield' : 'body');
     game.onHit(actor, victim, h);
   }
