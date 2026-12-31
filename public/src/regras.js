@@ -1,7 +1,7 @@
 // Regras que o jogo e o servidor usam do mesmo jeito: preços, prêmios, ranques e montagem da partida.
 import { PREVIA, abriu } from './temporada.js';
 
-export const VERSAO = 16;
+export const VERSAO = 17;
 export const VAGAS = 24;
 // 4x4 rápido: dois times de 4 na arena, 3 minutos, quem morre volta
 export const VAGAS_X4 = 8, X4 = { ini: 7, seg: 180, extra: 45, volta: 4, escudo: 2.2 };
@@ -28,11 +28,11 @@ export const HABILIDADES = {
   juliano: 'Inverte o controle de quem estiver por perto por 6 segundos.',
   otto: 'Bolo de caneca que cura, ou acarajé que arde no inimigo.',
   break: 'Chama um clone azul que cura 25 de vida a cada 3 segundos.',
-  oliver: 'Chama um helicóptero e sobrevoa o mapa por 15 segundos.',
+  oliver: 'Chama um helicóptero de 4 lugares por 20 segundos. O time entra junto e atira de lá; ele é resistente, mas pode ser derrubado.',
   pegueogato: 'Pega um gato que anda com você e pula em quem te atacar.',
   choraxx: 'Chinelo teleguiado: persegue o inimigo, faz curva e volta pro pé.',
-  principe: 'Fica invisível 5 segundos e depois dá uma caneta que tira 40% da vida.',
-  tomate: 'Canta, e todo mundo por perto fica de joelhos até a música acabar.',
+  principe: 'Fica invisível por 3,5 segundos (atirar revela) e dá uma caneta que tira 25 de vida em quem estiver perto.',
+  tomate: 'Canta, e os inimigos perto ficam de joelhos por até 8 segundos. Quem leva dano se solta.',
   lia: 'Pula sete ondas: cada uma empurra os inimigos e cura o seu time.',
   rojao: 'Solta cinco rojões que sobem e caem estourando onde você mirou.',
   elgato: 'Veste a armadura do Claude: voa, solta laser e segura 40% do dano.',
@@ -114,7 +114,25 @@ export function compraIlha(e, m, { k, t, r } = {}, rp = 0) {
 export const X1 = { ini: 11, vence: 5, max: 10, janela: 0.9, pausa: 6.4, prepara: 4, fecha: 55, seg: 40, armas: 3, mapas: 6 };
 const ARMAS_X1 = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper'];
 export function armasX1(l) { const o = [...new Set(Array.isArray(l) ? l : [])].filter((t) => ARMAS_X1.includes(t)).slice(0, X1.armas); return o.length ? o : ['rifle', 'shotgun', 'sniper']; }
-export const pedidoX1 = (o) => ({ arena: Math.max(0, Math.min(X1.mapas - 1, o?.arena | 0)), hab: o?.hab === 0 ? 0 : 1 });
+// X1 valendo R.P.: cada um põe o mesmo tanto e o vencedor leva tudo
+export const VALE = { opcoes: [0, 100, 500, 1000, 5000], min: 10, max: 10000 };
+export const valorX1 = (v) => { v = Math.floor(Number(v) || 0); return v >= VALE.min ? Math.min(VALE.max, v) : 0; };
+export const pedidoX1 = (o) => ({ arena: Math.max(0, Math.min(X1.mapas - 1, o?.arena | 0)), hab: o?.hab === 0 ? 0 : 1, v: valorX1(o?.v) });
+// ---------------------------------------------------------------- baú roxo: três por partida, com limite por dia
+export const BAU = { n: 3, min: 40, max: 120, teto: 400 };
+export const temBau = (modo) => modo === 'casual' || modo === 'ranqueada';
+// mexe em ex.bau e devolve { rp } ou { rp: 0, erro }
+export function abreBau(ex, m, k, dia) {
+  m = String(m); k = k | 0;
+  const b = ex.bau?.d === dia ? ex.bau : { d: dia, n: 0, m: '', l: [] };
+  if (b.m !== m) { b.m = m; b.l = []; }
+  if (k < 0 || k >= BAU.n || b.l.includes(k)) return { rp: 0, erro: 'Esse baú já foi aberto' };
+  b.l.push(k);
+  const rp = Math.max(0, Math.min(BAU.teto - b.n, BAU.min + Math.floor(Math.random() * (BAU.max - BAU.min + 1))));
+  b.n += rp; ex.bau = b;
+  return rp ? { rp } : { rp: 0, erro: `Você já pegou os ${BAU.teto} R.P. de baú roxo de hoje` };
+}
+
 const vagasDe = (modo) => (modo === 'x1' ? 2 : modo === 'x4' ? VAGAS_X4 : VAGAS);
 
 // ---------------------------------------------------------------- partida

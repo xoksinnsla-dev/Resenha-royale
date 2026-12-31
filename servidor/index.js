@@ -1,5 +1,6 @@
 // Porta de entrada do site: entrega o jogo e encaminha contas, lobby e partidas.
 import { temporadaDe } from '../public/src/temporada.js';
+import { ehCodigo } from './fitas.js';
 export { Hub } from './hub.js';
 export { Partida } from './partida.js';
 
@@ -20,6 +21,24 @@ async function discord(env, req) {
   } catch { return nao(502, 'Discord não respondeu'); }
 }
 
+// replays por link: guarda, entrega e mostra a prévia
+const gaveta = (env) => env.HUB.get(env.HUB.idFromName('replays'));
+async function fita(env, req, rota) {
+  try {
+    if (rota === '/api/fita' && req.method === 'POST') {
+      if (Number(req.headers.get('content-length') || 0) > 3.2e6) return nao(413, 'Essa gravação é grande demais para enviar');
+      const eu = await env.HUB.get(env.HUB.idFromName('hub')).quemManda(req.headers.get('cookie'));
+      if (eu.erro) return nao(429, eu.erro);
+      let m = {}; try { m = JSON.parse(decodeURIComponent(req.headers.get('x-meta') || '%7B%7D')); } catch { /* sem ficha */ }
+      const r = await gaveta(env).poeFita(eu, m, await req.arrayBuffer());
+      return new Response(JSON.stringify(r), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    const c = rota.slice(10), f = ehCodigo(c) && req.method === 'GET' && await gaveta(env).leFita(c);
+    if (!f) return nao(404, 'Esse replay não existe mais');
+    return new Response(f.u, { headers: { 'content-type': 'application/octet-stream', 'x-meta': encodeURIComponent(JSON.stringify(f.m)), 'cache-control': 'public, max-age=3600' } });
+  } catch (e) { console.error('fita', e?.stack || e); return nao(500, 'O servidor tropeçou. Tente de novo.'); }
+}
+
 // na Temporada 1 o ícone e a capa do jogo são os de 2027
 const CAPA27 = { '/icone-192.png': '/2027/icone-192.png', '/icone-512.png': '/2027/icone-512.png', '/manifest.webmanifest': '/2027/manifest.webmanifest', '/capa.png': '/2027/icone-512.png' };
 export default {
@@ -30,6 +49,7 @@ export default {
     // (o aviso do Mercado Pago vem de fora; ele só faz o servidor ir conferir o pagamento)
     if ((ws || req.method === 'POST') && origem !== url.origin && rota !== '/api/mp') return nao(403, 'Origem não permitida');
     if (rota === '/api/discord') return discord(env, req);
+    if (rota === '/api/fita' || rota.startsWith('/api/fita/')) return fita(env, req, rota);
     if (rota.startsWith('/api/') || rota === '/ws/lobby') {
       const sul = req.cf?.continent === 'SA' ? 'sam' : undefined;
       return env.HUB.get(env.HUB.idFromName('hub'), sul && { locationHint: sul }).fetch(req);
@@ -43,7 +63,12 @@ export default {
     }
     if (rota === '/') { // quem recebe o link vê a capa do jogo
       const r = await env.ASSETS.fetch(req);
-      try { return new HTMLRewriter().on('meta[property="og:image"]', { element(e) { e.setAttribute('content', `${url.origin}/capa.png?t=${temporadaDe()}`); } }).transform(r); } catch { return r; }
+      const cod = url.searchParams.get('r'), m = ehCodigo(cod) ? await gaveta(env).metaFita(cod).catch(() => null) : null;
+      try {
+        const h = new HTMLRewriter().on('meta[property="og:image"]', { element(e) { e.setAttribute('content', `${url.origin}/capa.png?t=${temporadaDe()}`); } });
+        if (m) h.on('meta[property="og:title"]', { element(e) { e.setAttribute('content', `Replay de ${m.n}: ${m.titulo}`); } }).on('meta[property="og:description"]', { element(e) { e.setAttribute('content', `${m.kills} ${m.kills === 1 ? 'abate' : 'abates'} · ${m.modo} · toque para assistir na Resenha Royale`); } });
+        return h.transform(r);
+      } catch { return r; }
     }
     return env.ASSETS.fetch(req);
   },

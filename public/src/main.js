@@ -21,14 +21,15 @@ import { RANQUES, nivelDe, compraIlha } from './regras.js';
 import { Adm } from './adm.js';
 import { Clima } from './clima.js';
 import { Arquivo } from './replay.js';
+import { Envio, baixaFita, confereFita, ehFita } from './manda.js';
 import { Tocador } from './tocador.js';
 import { ligaDiscord } from './discord.js';
 
 const $ = (id) => document.getElementById(id);
 const PIXELS = [1, 1.25, 1.75];
 const VIEW = [170, 220, 290];
-const HELP_PC = 'WASD anda · Shift corre · Espaço pula · C agacha · Mouse mira e atira (botão direito aproxima) · R recarrega · E pega e abre baú · Q cura · T troca a cura · 1 a 4 trocam de arma · 5 soco · G habilidade · V parede · E entra e sai de carro, moto e lançador (Espaço freia) · E também levanta o parceiro caído e liga no orelhão com a ficha de quem morreu · M mapa · B dança · Esc pausa. Se o mouse não travar, leve o cursor até a borda para girar.';
-const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. Em time, chegue perto de quem caiu e toque em LEVANTAR. Morreu? Pegue a ficha dele no chão e toque em LIGAR num orelhão. Toque no minimapa para abrir o mapa e nas armas para trocar.';
+const HELP_PC = 'WASD anda · Shift corre · Espaço pula · C agacha (correndo, desliza) · Mouse mira e atira (botão direito aproxima) · R recarrega · E pega e abre baú · Q cura · T troca a cura · 1 a 4 trocam de arma · 5 soco · G habilidade · V parede · E entra e sai de carro, moto e lançador (Espaço freia) · E também levanta o parceiro caído e liga no orelhão com a ficha de quem morreu · M mapa · B dança · Esc pausa. Se o mouse não travar, leve o cursor até a borda para girar.';
+const HELP_TOUCH = 'Lado esquerdo: ande (empurre até o fim para correr). Lado direito: arraste para olhar, inclusive por cima do botão de tiro. Correndo, toque em agachar para deslizar. O botão do dançarino abre as danças. Botão roxo usa a habilidade e PAREDE ergue concreto. Perto de carro, moto ou lançador toque em DIRIGIR; o analógico acelera e vira. No lançador, arraste as barras de altura e força e toque em LANÇAR. Em time, chegue perto de quem caiu e toque em LEVANTAR. Morreu? Pegue a ficha dele no chão e toque em LIGAR num orelhão. Toque no minimapa para abrir o mapa e nas armas para trocar.';
 
 const get = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); return localStorage.getItem(k) === String(v); } catch { return false; } };
@@ -46,6 +47,7 @@ function progress(p, label) {
 
 async function boot(data = {}) {
   const settings = Object.assign(load('resenha.cfg', SETTINGS), data.settings);
+  if (settings.x1) settings.x1.v = 0; // o X1 sempre volta a ser amistoso ao abrir o jogo
   let conta = null;
   if (!DIFFICULTY[settings.difficulty]) settings.difficulty = 'medio';
   if (![15, 23, 31].includes(settings.bots)) settings.bots = 23;
@@ -147,7 +149,8 @@ async function boot(data = {}) {
   const size = { w: 1, h: 1 };
   const persist = () => save('resenha.cfg', settings);
   const arquivo = new Arquivo(); // últimas partidas, para rever
-  const lobby = new Lobby({ arquivo, abreReplay: async (id) => { const r = await arquivo.le(id).catch(() => null); if (r) abreReplay(r); else { lobby.recado('Não deu para abrir esse replay'); lobby.telas.replays(); } }, scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, icons: images.icons, onPlay: (cfg) => startMatch(cfg), onChange: persist });
+  const envio = new Envio({ arquivo, conta: () => conta, audio });
+  const lobby = new Lobby({ arquivo, abreReplay: async (id, ficha) => { const r = await arquivo.le(id).catch(() => null); if (r) { r.ficha = ficha; r.salvo = Promise.resolve(ficha); abreReplay(r); } else { lobby.recado('Não deu para abrir esse replay'); lobby.telas.replays(); } }, envia: (m) => envio.abre(m), abreFita: (c) => abreFita(c), scene, camera, lights, world, models, decals, audio, settings, conta, portraits: images.portraits, icons: images.icons, onPlay: (cfg) => startMatch(cfg), onChange: persist });
   // dentro do Claude, a sala ao vivo pode chegar depois: o lobby passa a ser online na hora
   conta.chegando?.then((c) => { if (c) { conta = c; lobby.setConta(c); } });
 
@@ -198,15 +201,24 @@ async function boot(data = {}) {
     const r = await conta.feitos(f, game.modo);
     return r?.resumo || null;
   }
-  const tocador = new Tocador({ game, input, camera, audio, sai: () => goHome() });
+  // baú roxo: o prêmio cai na conta na hora (no treino, só o saque)
+  game.premioBau = async (k) => {
+    if (game.modo === 'treino') return game.roxos.recebeu(0, 'No treino o baú roxo não dá R.P.');
+    const r = await conta.bauRoxo(k, 's' + game.seed);
+    if (game.running) game.roxos.recebeu(r?.rp | 0, r?.erro);
+  };
+  const tocador = new Tocador({ game, input, camera, audio, sai: () => goHome(), envia: async (rec, t) => envio.abre(rec.ficha || (await rec.salvo), t) });
   // guarda a partida que acabou de ser gravada
   function guarda() {
     const rec = game.rec, p = game.player;
-    if (!rec || rec.salvo || game.replay) return;
+    if (!rec || game.replay) return null;
+    if (rec.salvo) return rec.salvo;
     const r = game.result, x4 = r?.placar, lugar = r ? r.place : game.teams;
-    arquivo.salva(rec, { s: p.skin, kills: p.kills, win: !!r?.win, modo: { casual: 'Casual', ranqueada: 'Ranqueada', treino: 'Treino', x4: '4x4', x1: 'X1' }[game.modo] || 'Casual', titulo: x4 ? `${r.win ? 'Vitória' : r.empate ? 'Empate' : 'Derrota'} ${x4[0]} × ${x4[1]}` : r?.win ? '#1 Vitória!' : r ? `#${lugar} de ${game.duo ? game.totalTeams : game.total}` : 'Saiu antes do fim' }).then(() => { if (state === 'lobby') lobby.telas.refaz('replays'); }).catch((e) => console.warn('replay', e));
+    const sv = arquivo.salva(rec, { s: p.skin, kills: p.kills, win: !!r?.win, modo: { casual: 'Casual', ranqueada: 'Ranqueada', treino: 'Treino', x4: '4x4', x1: 'X1' }[game.modo] || 'Casual', titulo: x4 ? `${r.win ? 'Vitória' : r.empate ? 'Empate' : 'Derrota'} ${x4[0]} × ${x4[1]}` : r?.win ? '#1 Vitória!' : r ? `#${lugar} de ${game.duo ? game.totalTeams : game.total}` : 'Saiu antes do fim' });
+    sv?.then(() => { if (state === 'lobby') lobby.telas.refaz('replays'); }).catch((e) => console.warn('replay', e));
+    return sv || null;
   }
-  async function abreReplay(rec) {
+  async function abreReplay(rec, t = 0) {
     if (state === 'loading') return;
     if (state === 'match') { contaFeitos(); guarda(); }
     state = 'loading';
@@ -223,6 +235,17 @@ async function boot(data = {}) {
     $('touch').classList.add('live');
     input.enabled = true; paused = false; state = 'match';
     tocador.abre(rec);
+    if (t > 1) tocador.vai(rec.ini + Math.min(t, rec.dura - 2));
+  }
+  // replay que alguém mandou por link ou pelo clã
+  async function abreFita(cod, t = 0) {
+    lobby.recado('Baixando o replay…');
+    try {
+      const { m, u } = await baixaFita(cod), rec = await Arquivo.de(u, m.z);
+      if (!confereFita(rec)) throw new Error('Esse replay veio com defeito');
+      rec.ficha = { ...m, cod, codT: Date.now() }; rec.salvo = Promise.resolve(rec.ficha);
+      await abreReplay(rec, t);
+    } catch (e) { console.warn('replay', e); lobby.recado(e.message?.length < 80 && e.name === 'Error' ? e.message : 'Não deu para abrir esse replay'); }
   }
   async function startMatch(cfg) {
     if (state === 'loading') { cfg.link?.close(); return; }
@@ -251,6 +274,7 @@ async function boot(data = {}) {
       game.ilhaConta = () => { const e = gratis ? solta : conta.ex, c = e.ilha?.m === id ? e.ilha : { a: {}, i: {} }; return { rp: conta.perfil.rp, gratis, a: c.a, i: c.i }; };
       game.compraIlha = async (o) => (gratis ? compraIlha(solta, id, o, 1e9) : conta.ilha(id, o));
       contou = false;
+      if (cfg.modo === 'x1' && cfg.link && cfg.x1?.v && conta.tipo !== 'servidor') conta.poeX1(cfg.x1.v);
       game.start(cfg);
     } catch (e) {
       console.error(e);
@@ -292,6 +316,15 @@ async function boot(data = {}) {
   }
 
   game.onArmasX1 = (l) => { settings.x1.armas = [...l]; lobby.onChange(); };
+  // X1 valendo R.P.: o que aconteceu com o valor, na tela do fim
+  game.telaX1 = (r) => {
+    const v = game.x1.v, link = game.net?.link, caiu = !!link?.perdido && conta.tipo === 'servidor', nulo = !!link?.nulo, g = $('ganho'), n = v.toLocaleString('pt-BR');
+    g.classList.toggle('nada', !r.win || nulo || caiu);
+    g.querySelector('b').textContent = caiu || nulo || r.empate ? '' : r.win ? `+${n} R.P.` : `−${n} R.P.`;
+    g.querySelector('span').textContent = caiu ? 'A conexão caiu: o servidor decide quem leva' : nulo ? `O X1 foi anulado: seus ${n} R.P. voltaram` : r.empate ? `Empate: seus ${n} R.P. voltaram` : r.win ? 'Você levou tudo!' : `${game.x1.rival.name} levou. Peça revanche!`;
+    $('ptRank').classList.add('hidden'); $('premio').classList.remove('hidden');
+  };
+  game.onAcabou = (r) => { if (game.x1?.v && conta.tipo !== 'servidor') conta.fimX1(game.x1.v, r); }; // no site quem paga é o servidor
   game.onEnd = async (r) => {
     $('premio').classList.add('hidden');
     $('xpGanho').classList.add('hidden');
@@ -377,6 +410,7 @@ async function boot(data = {}) {
   toque($('bPronto'), () => game.largada?.confirma());
   $('lojaIlha').addEventListener('click', (e) => { if (e.target.closest('.fecha')) game.largada?.abre(false); });
   click('bReplay', () => { if (game.rec) abreReplay(game.rec); });
+  click('bEnvia', async () => { if (game.rec) envio.abre(await guarda()); });
   click('bJogada', () => { $('end').classList.add('hidden'); if (!game.cenaJogada(() => $('end').classList.remove('hidden'))) $('end').classList.remove('hidden'); });
   toque($('pulaCena'), () => { if (game.cena) game.cena.pulou = true; });
   click('bWatch', () => {
@@ -456,7 +490,14 @@ async function boot(data = {}) {
   resize();
   lobby.show();
   viraAno({ lobby, audio, estado: () => state });
-  perguntaDiscord();
+  // veio por um link de replay
+  const pede = new URLSearchParams(location.search), cod = pede.get('r');
+  if (ehFita(cod) && conta.tipo === 'servidor') {
+    try { history.replaceState(null, '', location.pathname); } catch { /* segue com o link na barra */ }
+    const t = Math.max(0, Math.min(3600, Number(pede.get('t')) || 0)), fecha = () => $('fita').classList.add('hidden');
+    $('fita').classList.remove('hidden');
+    $('fitaSim').onclick = () => { fecha(); abreFita(cod, t); }; $('fitaNao').onclick = fecha;
+  } else  perguntaDiscord();
   // manda a ilha para a placa de vídeo aos poucos, sem um primeiro quadro gigante
   stage = 'montando a ilha';
   const parts = world.group.children.filter((o) => o.visible);

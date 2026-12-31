@@ -5,6 +5,7 @@ import { WEAPONS, AMMO, ITEMS, RARITY } from './config.js';
 import { HALF, POIS } from './layout.js';
 import { spreadFor } from './player.js';
 import { LANCA } from './vehicles.js';
+import { HELI } from './heli.js';
 import { DOWN } from './config.js';
 import { NOME_TIME } from './regras.js';
 import { Gas } from './gas.js';
@@ -313,23 +314,26 @@ export class HUD {
       else if (presa) { prompt = 'Finalizar ' + presa.name; color = '#ff5d7a'; }
       else if (tel) { const q = game.volta.comigo(p); prompt = lig ? 'Parar de ligar' : `Ligar e trazer ${q.length > 1 ? 'os ' + q.length : q[0].a.name} de volta`; }
       else if (n) {
-        if (n.chest) prompt = 'Abrir baú';
+        if (n.chest) { prompt = n.chest.roxo != null ? 'Abrir baú roxo · dá R.P.' : 'Abrir baú'; if (n.chest.roxo != null) color = '#c99bff'; }
         else if (n.item.kind === 'weapon') prompt = 'Pegar ' + WEAPONS[n.item.type].name + ' · ' + RARITY[n.item.rarity].name;
         else if (n.item.kind === 'ammo') prompt = 'Pegar ' + AMMO[n.item.type].name;
         else prompt = 'Pegar ' + ITEMS[n.item.type].name;
         if (n.item && n.item.kind === 'weapon') color = RARITY[n.item.rarity].color;
       }
     }
-    if (p.alive && !game.over && p.mode === 'drive') { prompt = 'Sair do veículo'; color = '#8ff0ff'; }
+    const hv = ground && !(p.stunT > 0) && game.helis.perto(p);
+    if (hv) { prompt = 'Entrar no helicóptero'; color = '#ff86ae'; }
+    else if (p.alive && !game.over && p.mode === 'heli') { prompt = p.hseat ? 'Pular do helicóptero' : 'Sair do helicóptero'; color = '#8ff0ff'; }
+    else if (p.alive && !game.over && p.mode === 'drive') { prompt = 'Sair do veículo'; color = '#8ff0ff'; }
     else if (ground && !prompt && !(p.stunT > 0) && game.caixas.perto(p)) { prompt = 'Ligar o paredão de som'; color = '#ff86ae'; }
     else if (ground && !prompt && !(p.stunT > 0)) {
       const v = game.vehicles.near(p);
       if (v) { prompt = (game.vehicles.vaga ? 'Entrar de carona ' : 'Dirigir ') + (v.kind === 'car' || v.kind === 'lanca' ? 'o ' : 'a ') + v.k.label.toLowerCase(); color = '#8ff0ff'; }
     }
-    this.set('bUse', p.mode === 'drive' ? 'SAIR' : prompt.endsWith(' a loja') ? 'LOJA' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
+    this.set('bUse', p.mode === 'drive' || p.mode === 'heli' ? 'SAIR' : prompt.endsWith(' a loja') ? 'LOJA' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
     this.equipe(p, W, H, cam);
     game.falas?.update(W, H, cam);
-    game.volta.marca(W, H, cam); game.largada?.nomes(W, H, cam);
+    game.volta.marca(W, H, cam); game.azul.tela(W, H, cam); game.largada?.nomes(W, H, cam);
     this.faro(game.pets?.marcados || [], W, H, cam);
     // lançador
     const gun = p.alive && p.mode === 'drive' && p.vehicle?.kind === 'lanca' && !p.entra && !game.over;
@@ -346,14 +350,14 @@ export class HUD {
       }
     }
     const pe = $('prompt');
-    this.set('prompt', !prompt || p.mode === 'drive', 'hidden'); // dirigindo, o botão SAIR já basta
+    this.set('prompt', !prompt || p.mode === 'drive' || p.mode === 'heli', 'hidden'); // dirigindo, o botão SAIR já basta
     if (prompt) {
       this.set('promptText', prompt);
       pe.style.borderColor = color;
     }
     this.set('bUse', !prompt || !!p.entra || !!p.fin, 'hidden');
     if (p.down) { $('bImpulso').style.setProperty('--c', Math.round((p.carga || 0) * 360) + 'deg'); this.set('bImpulso', p.boteCd > 0 || !!p.pego, 'wait'); }
-    this.set('bTroca', !(p.carona && !p.vehicle?.seats?.[0]) || game.over, 'hidden');
+    this.set('bTroca', !(p.carona && p.vehicle && !p.vehicle.seats?.[0]) || game.over, 'hidden');
 
     // salto
     const air = p.mode === 'plane' || p.mode === 'skydive' || p.mode === 'parachute';
@@ -365,8 +369,9 @@ export class HUD {
       this.set('bJumpOut', p.mode === 'plane' ? 'PULAR' : 'ABRIR PARAQUEDAS');
       $('bJumpOut').disabled = false;
     }
-    document.body.classList.toggle('flying', air || p.mode === 'heli');
-    document.body.classList.toggle('heli', p.mode === 'heli');
+    document.body.classList.toggle('flying', air || (p.mode === 'heli' && !p.hseat));
+    document.body.classList.toggle('heli', p.mode === 'heli' && !p.hseat);
+    this.heli(p);
     document.body.classList.toggle('drive', p.mode === 'drive' && !p.carona);
     document.body.classList.toggle('carona', p.carona);
     document.body.classList.toggle('fly', p.mode === 'fly');
@@ -551,7 +556,9 @@ export class HUD {
     }
     this.icons(g, toX, toY, 5, (v) => Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) < span * 0.7);
     game.volta.mapa(g, toX, toY, 9, (o) => Math.hypot(o.x - focus.x, o.z - focus.z) < span * 0.7, false);
+    game.azul.mapa(g, toX, toY, k, 9);
     game.caixas.mapa(g, toX, toY, 9, (o) => Math.hypot(o.x - focus.x, o.z - focus.z) < span * 0.7);
+    game.roxos.mapa(g, toX, toY, 7, (o) => Math.hypot(o.x - focus.x, o.z - focus.z) < 85);
     if (game.chefe.alive) { const c = game.chefe.pos, h = S / 2 - 14; this.coroa(g, S / 2 + THREE.MathUtils.clamp((c.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((c.z - focus.z) * k, -h, h), 11); }
     for (const { m, cor } of this.time) if (m.alive) { const h = S / 2 - 12; this.arrow(g, S / 2 + THREE.MathUtils.clamp((m.pos.x - focus.x) * k, -h, h), S / 2 + THREE.MathUtils.clamp((m.pos.z - focus.z) * k, -h, h), m.yaw, 9, m.down ? '#ff3d73' : cor); }
     for (const m of game.falas?.marcas || []) { // marcas do time
@@ -575,6 +582,17 @@ export class HUD {
     }
   }
 
+  // voo do Oliver: tempo, vida da lataria e o botão de subir ou descer
+  heli(p) {
+    const h = p.mode === 'heli' ? p.heli : null, e = $('heliBar');
+    this.set('heliBar', !h || this.game.over || !!this.game.replay, 'hidden');
+    const t = h && !p.hseat ? (h.baixo ? 'SUBIR' : 'DESCER') : 'SUBIR';
+    if (this.txHeli !== t) { this.txHeli = t; $('bPula').firstElementChild.textContent = t; }
+    if (!h) return;
+    const s = p.hseat || h.dono.remote ? `Carona com ${h.dono.name}` : !h.mexeu ? 'Esperando o time' : `Combustível: ${Math.max(0, Math.ceil(HELI.dur - h.t))} s`, k = Math.max(0, h.hp / HELI.vida);
+    if (e.dataset.s !== s) { e.dataset.s = s; e.firstElementChild.textContent = s; }
+    const i = e.querySelector('i'); i.style.width = (k * 100).toFixed(0) + '%'; i.style.background = k > 0.5 ? '#62f08a' : k > 0.25 ? '#ffd23f' : '#ff4d5f';
+  }
   // onde está o chefão
   coroa(g, x, y, s) {
     g.fillStyle = '#ffb224'; g.strokeStyle = '#1b1530'; g.lineWidth = s * 0.35; g.lineJoin = 'round';
@@ -600,6 +618,7 @@ export class HUD {
     }
     this.icons(g, toX, toY, 8, () => true);
     game.volta.mapa(g, toX, toY, 13, () => true, true);
+    game.azul.mapa(g, toX, toY, k, 13);
     game.caixas.mapa(g, toX, toY, 12, () => true);
     if (game.chefe.alive) this.coroa(g, toX(game.chefe.pos.x), toY(game.chefe.pos.z), 17);
     for (const { m, cor } of this.time) if (m.alive) this.arrow(g, toX(m.pos.x), toY(m.pos.z), m.yaw, 12, m.down ? '#ff3d73' : cor);
@@ -626,10 +645,11 @@ export class HUD {
       $('endTitle').textContent = empate ? 'EMPATE NA RESENHA' : win ? 'SEU TIME VENCEU!' : 'Seu time perdeu';
       $('endBy').textContent = `4x4 · ${this.game.x4?.l.nome || 'Arena'}`;
       const x1 = this.game.x1;
-      if (x1) { $('endTitle').textContent = empate ? 'EMPATOU O X1' : win ? `VOCÊ GANHOU O X1!` : `${x1.rival.name} ganhou o X1`; $('endBy').textContent = x1.desistiu ? (this.game.net?.link?.perdido ? 'Sua conexão caiu' : `${x1.rival.name} saiu do X1`) : `X1 amistoso · ${x1.l.nome}`; }
+      if (x1) { $('endTitle').textContent = empate ? 'EMPATOU O X1' : win ? `VOCÊ GANHOU O X1!` : `${x1.rival.name} ganhou o X1`; $('endBy').textContent = x1.desistiu ? (this.game.net?.link?.perdido ? 'Sua conexão caiu' : `${x1.rival.name} saiu do X1`) : `${x1.v ? 'X1 valendo R.P.' : 'X1 amistoso'} · ${x1.l.nome}`; }
     }
     $('bAgain').textContent = modo === 'x1' ? 'REVANCHE' : 'JOGAR DE NOVO';
     $('premio').classList.add('hidden');
+    if (this.game.x1?.v) this.game.telaX1?.({ win, empate });
     $('sKills').textContent = kills;
     $('sDmg').textContent = Math.round(damage);
     $('sTime').textContent = clock(time);

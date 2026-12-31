@@ -369,6 +369,13 @@ body.x4 #compass,body.x4 #zoneinfo,body.x4 #topright .counter:first-child{displa
 #placar b{font-weight:400;font-size:25px;line-height:.95;font-variant-numeric:tabular-nums}
 #placar .nos{background:#1f8fd0}#placar .eles{background:#d62850}
 #placar strong{font-weight:400;font-size:21px;min-width:70px;text-align:center;align-self:center;font-variant-numeric:tabular-nums}
+#placar.vale{overflow:visible}#placar.vale .nos{border-radius:12px 0 0 12px}#placar.vale .eles{border-radius:0 12px 12px 0}
+#placar.vale::after{content:attr(data-v);position:absolute;left:50%;top:calc(100% + 3px);transform:translateX(-50%);background:var(--ouro);color:var(--noite);border-radius:9px;padding:1px 10px;font-size:13px;white-space:nowrap}
+#x1Vale{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#x1Vale button,#x1Vale input{min-width:0;height:42px;border-radius:11px;background:rgba(255,255,255,.09);font-size:12.5px;font-weight:900;text-align:center;padding:0 4px;color:inherit;border:0}
+#x1Vale button[aria-checked="true"]{background:var(--ouro);color:var(--noite)}
+#x1Vale input:not(:placeholder-shown){box-shadow:inset 0 0 0 3px var(--ouro)}#x1Vale :disabled{opacity:.4}
+.port #x1Vale{grid-template-columns:repeat(3,1fr)}
 #placar.fim strong{color:#ff8fab;animation:pisca .8s steps(2) infinite}
 .port #placar{top:122px}
 #voltando{position:absolute;left:50%;top:43%;transform:translate(-50%,-50%);font-family:var(--titulo);font-weight:400;font-size:clamp(24px,5vw,38px);-webkit-text-stroke:7px var(--noite);paint-order:stroke fill;white-space:nowrap}
@@ -381,6 +388,14 @@ body.x4 #compass,body.x4 #zoneinfo,body.x4 #topright .counter:first-child{displa
 .port #chefeBar{top:172px;width:60%}
 .short #chefeBar{top:40px}
 /* convite do Discord */
+#envia,#fita{position:absolute;inset:0;z-index:58;display:grid;place-items:center;background:rgba(16,12,34,.66);padding:12px}
+#envia .cartao,#fita .cartao{position:relative;width:min(470px,100%);max-height:100%;overflow:auto;background:#2a2150;border:3px solid var(--papel);border-radius:20px;padding:15px 16px;display:grid;gap:9px}
+#envia h3,#fita h3{font-family:var(--titulo);font-weight:400;font-size:23px;line-height:1.1}#fita{text-align:center}#fita .pair>*{min-height:48px}
+#envX{position:absolute;right:9px;top:9px;width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.12)}
+#envT{font-weight:800;opacity:.9;font-size:14px}#envDiz{font-size:14px;line-height:1.3}#envDiz.ruim{color:#ffb3b3}
+#envBot{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}#envBot.hidden{display:none}
+#envBot button{min-height:46px;border-radius:13px;font-weight:900;font-size:15px;background:var(--c);color:#14102b}#envDc{color:#fff!important}#envBot button:disabled{opacity:.5}
+#envLink{width:100%;height:38px;border-radius:10px;border:0;padding:0 11px;font:700 13px var(--texto);background:rgba(255,255,255,.92);color:#1a1433}
 #dc{position:absolute;inset:0;z-index:60;display:grid;place-items:center;background:rgba(16,12,34,.62);padding:14px}
 #dc .cartao{width:min(400px,100%);background:linear-gradient(#5b66f2,#3d46c4);border:3px solid var(--papel);border-radius:22px;padding:18px;display:grid;gap:14px;animation:estampa .4s cubic-bezier(.2,1.6,.4,1)}
 #dc h3{font-family:var(--titulo);font-weight:400;font-size:23px;text-align:center;line-height:1.1}
@@ -429,7 +444,8 @@ body.replay.x4 #feed{margin-top:42px}
 #rep .topo span{background:var(--noite-a);border-radius:10px;padding:7px 14px;font-family:var(--titulo);font-weight:400;font-size:16px;min-width:130px;text-align:center;white-space:nowrap}
 #rep .topo button,#rep .fita button{background:var(--noite-a);border-radius:10px;min-width:44px;height:40px;padding:0 10px;font-size:13px;display:grid;place-items:center}
 #rep svg{width:20px;height:20px;fill:currentColor;stroke:none}
-#repSai{position:absolute;right:max(10px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));background:var(--rosa);border-radius:11px;height:40px;padding:0 15px;font-family:var(--titulo);font-weight:400;font-size:16px}
+#repSai,#repEnvia{position:absolute;right:max(10px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));background:var(--rosa);border-radius:11px;height:40px;padding:0 15px;font-family:var(--titulo);font-weight:400;font-size:16px}
+#repEnvia{right:calc(max(10px,env(safe-area-inset-right)) + 76px);background:#2f9e5b}
 #rep .fita{position:absolute;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;background:rgba(20,14,42,.72);border-radius:14px;padding:6px}
 #rep .fita button{background:rgba(255,255,255,.12)}
 #repPlay{color:var(--noite);background:var(--ouro)!important}
@@ -441,7 +457,7 @@ body.replay.x4 #feed{margin-top:42px}
 #repLinha .marcas .morri{background:#ff5d7a;top:23px}#repLinha .marcas .jog{background:var(--ouro);height:14px;top:3px;width:6px}
 #repTempo{font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
 .port #rep .fita{flex-wrap:wrap}.port #repLinha{order:-1;flex-basis:100%}
-.repLinhaL{display:grid;grid-template-columns:52px 1fr auto auto;gap:10px;align-items:center;background:rgba(255,255,255,.07);border-radius:14px;padding:7px 10px}
+.repLinhaL{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto auto;gap:10px;align-items:center;background:rgba(255,255,255,.07);border-radius:14px;padding:7px 10px}
 .repLinhaL img{width:52px;height:52px;border-radius:12px;background:rgba(255,255,255,.18)}
 .repLinhaL b{font-family:var(--titulo);font-weight:400;font-size:18px;display:block;line-height:1.1}.repLinhaL.win b{color:var(--ouro)}
 .repLinhaL span{font-size:12px;opacity:.85}
@@ -711,6 +727,15 @@ body:not(.emtime) #touch [data-btn="fala"]{display:none}
 body.flying.emtime #touch [data-btn="fala"],body.down.emtime #touch [data-btn="fala"],body.drive.emtime #touch [data-btn="fala"]{display:grid}
 #falas{position:absolute;left:max(80px,calc(env(safe-area-inset-left) + 72px));bottom:110px;display:grid;grid-template-columns:repeat(4,auto);gap:6px;z-index:3;pointer-events:auto;background:rgba(26,20,51,.88);border-radius:16px;padding:8px}
 .port #falas{grid-template-columns:1fr 1fr;left:14px;bottom:215px}
+#dancas{position:absolute;left:max(80px,calc(env(safe-area-inset-left) + 72px));bottom:110px;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;z-index:3;pointer-events:auto;background:rgba(26,20,51,.88);border-radius:16px;padding:8px}
+body.emtime #dancas{left:calc(max(24px,env(safe-area-inset-left)) + 108px);max-width:calc(100% - max(24px,env(safe-area-inset-left)) - 118px)}
+.port #dancas,body.emtime .port #dancas{grid-template-columns:1fr 1fr 1fr;left:14px;bottom:215px;max-width:none}
+#dancas button{background:rgba(255,255,255,.1);border-bottom:4px solid var(--c);border-radius:10px;padding:0 6px;min-width:0;height:44px;font-size:12px;white-space:nowrap;touch-action:none}
+#dancas button:active{background:var(--c);color:var(--noite)}
+#touch [data-btn="dance"]{left:calc(max(24px,env(safe-area-inset-left)) + 54px);bottom:158px;width:46px;height:46px;background:rgba(255,138,198,.32)}
+body:not(.emtime) #touch [data-btn="dance"]{left:max(24px,env(safe-area-inset-left))}
+body.carona #touch [data-btn="dance"],body.heli #touch [data-btn="dance"]{display:none}
+body.down #touch [data-btn="dance"],body.voo #touch [data-btn="dance"],body.fly #touch [data-btn="dance"]{display:none}
 #falas button{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);border-left:4px solid var(--c);border-radius:10px;padding:0 10px 0 7px;height:42px;font-size:12px;white-space:nowrap;touch-action:none}
 #falas button:active{background:var(--c);color:var(--noite)}
 #falas svg,.marca svg{width:19px;height:19px;fill:none;stroke:var(--c);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -835,7 +860,12 @@ body.cine #touch,body.cine #topleft,body.cine #topright,body.cine #bottom,body.c
 #abCd:empty{display:none}
 #wallN{position:absolute;right:-4px;top:-4px;background:var(--ouro);color:var(--noite);border-radius:9px;min-width:18px;font-size:11px;padding:1px 4px}
 #touch [data-btn].wait{filter:grayscale(.8);opacity:.65}
-body.heli #touch [data-btn="jump"]{display:none}
+body.heli #touch [data-btn="jump"],body.heli #touch [data-btn="use"]{display:grid}
+body.heli #touch [data-btn="jump"]{width:88px;height:88px;right:max(34px,env(safe-area-inset-right));bottom:48px;background:rgba(255,79,154,.82);font-size:14px}
+body.heli #touch [data-btn="use"]{right:146px;bottom:40px}
+body.heli #bPula b{display:block!important}body.heli #bPula svg{display:none!important}
+#heliBar{position:absolute;left:50%;top:44px;transform:translateX(-50%);width:210px;text-align:center;font-size:13px}
+#heliBar b{display:block;text-shadow:0 1px 3px #000,0 0 6px #000}#heliBar p{margin:3px 0 0;height:9px;border-radius:6px;background:rgba(26,20,51,.8);overflow:hidden}#heliBar i{display:block;height:100%;width:100%;border-radius:6px;transition:width .15s}
 #invfx{position:absolute;inset:0;box-shadow:inset 0 0 70px 18px rgba(150,100,255,.75);display:flex;justify-content:center;align-items:flex-start}
 #invfx span{margin-top:64px;background:#7a4cff;border-radius:9px;padding:3px 12px;font-size:13px;animation:pisca .8s steps(2) infinite}
 #dmgfx{position:absolute;left:max(8px,env(safe-area-inset-left));top:176px;background:var(--rosa);border-radius:9px;padding:2px 8px;font-size:11px}
@@ -891,6 +921,7 @@ body.heli #touch [data-btn="jump"]{display:none}
     <button type="button" data-btn="crouch" aria-label="Agachar"><svg viewBox="0 0 24 24"><path d="m5 5 7 7 7-7M5 12l7 7 7-7"/></svg></button>
     <button type="button" data-btn="reload" aria-label="Recarregar"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v5h-5"/></svg></button>
     <button type="button" data-btn="fala" aria-label="Falas rápidas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4.5 4V16H4z"/><path d="M8 9h8M8 12h5"/></svg></button>
+    <button type="button" data-btn="dance" id="bDanca" aria-label="Dançar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.5" r="2"/><path d="M5 8l5 1.5 4-1.5 5-3M10 9.5l1 5.5 5 1.5-1 5M11 15l-5 5.5"/></svg></button>
     <button type="button" data-btn="heal" aria-label="Curar"><svg viewBox="0 0 24 24" id="healPlus"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg><img id="healImg" alt="" class="hidden"><b id="healN">0</b></button>
     <button type="button" data-btn="healnext" id="bHealNext" class="hidden" aria-label="Trocar a cura"><svg viewBox="0 0 24 24"><path d="M4 9h14l-4-4M20 15H6l4 4"/></svg></button>
     <button type="button" data-btn="use" id="bUse" class="hidden">PEGAR</button>
@@ -926,6 +957,7 @@ body.heli #touch [data-btn="jump"]{display:none}
     <div id="placar"><div class="nos"><small>SEU TIME</small><b>0</b></div><strong>3:00</strong><div class="eles"><small>RIVAIS</small><b>0</b></div></div>
     <div id="voltando" class="hidden"></div>
 
+    <div id="heliBar" class="hidden"><b></b><p><i></i></p></div>
     <div id="chefeBar" class="hidden"><b>CAPIVARÃO</b><p><i></i></p></div>
     <canvas id="compass" width="600" height="44"></canvas>
     <div id="topright">
@@ -938,6 +970,7 @@ body.heli #touch [data-btn="jump"]{display:none}
     <div id="feed"></div>
     <div id="ditas"></div>
     <div id="falas" class="hidden"></div>
+    <div id="dancas" class="hidden" role="menu" aria-label="Danças"></div>
     <div id="missaoOk" class="hidden"><b>MISSÃO COMPLETA</b><span></span></div>
     <div id="banner"></div>
     <div id="grito" aria-live="polite"></div>
@@ -986,7 +1019,7 @@ body.heli #touch [data-btn="jump"]{display:none}
   </div>
   <div id="rep" class="hidden">
     <div class="topo"><button type="button" id="repAnt" aria-label="Jogador anterior"><svg viewBox="0 0 24 24"><path d="M16 4l-10 8 10 8z"/></svg></button><span id="repQuem"></span><button type="button" id="repProx" aria-label="Próximo jogador"><svg viewBox="0 0 24 24"><path d="M8 4l10 8-10 8z"/></svg></button></div>
-    <button type="button" id="repSai">SAIR</button>
+    <button type="button" id="repEnvia">ENVIAR</button><button type="button" id="repSai">SAIR</button>
     <div class="fita"><button type="button" id="repMenos">−10</button><button type="button" id="repPlay"></button><button type="button" id="repMais">+10</button>
       <div id="repLinha" role="slider" aria-label="Tempo da partida"><div class="marcas"></div><b></b></div><span id="repTempo"></span>
       <button type="button" id="repVel" aria-label="Velocidade">1×</button><button type="button" id="repCam">Livre</button><button type="button" id="repJog">Play da partida</button></div>
@@ -1004,7 +1037,7 @@ body.heli #touch [data-btn="jump"]{display:none}
       <div id="premio" class="hidden"><div id="ganho"><b></b><span></span></div><div id="ptRank"><span class="emb"></span><div><p></p><div class="trilho"><i></i></div></div></div></div>
       <div id="xpGanho" class="hidden"></div>
       <button type="button" class="big" id="bAgain">JOGAR DE NOVO</button>
-      <div class="pair" id="endRep"><button type="button" class="ghost" id="bJogada">Play da partida</button><button type="button" class="ghost" id="bReplay">Replay da partida</button></div>
+      <div class="pair" id="endRep"><button type="button" class="ghost" id="bJogada">Play da partida</button><button type="button" class="ghost" id="bReplay">Replay da partida</button><button type="button" class="ghost" id="bEnvia">Enviar</button></div>
       <div class="pair"><button type="button" class="ghost" id="bWatch">Assistir</button><button type="button" class="ghost" id="bHome">Voltar ao lobby</button></div>
     </div>
   </div>
@@ -1016,6 +1049,13 @@ body.heli #touch [data-btn="jump"]{display:none}
       <div class="pair"><button type="button" class="ghost" id="dcNao">NÃO</button><a class="big" id="dcSim" target="_blank" rel="noopener">SIM</a></div>
     </div>
   </div>
+  <div id="envia" class="hidden" role="dialog" aria-labelledby="envTi"><div class="cartao">
+    <h3 id="envTi">Enviar replay</h3><button type="button" class="fecha" id="envX" aria-label="Fechar">✕</button>
+    <p id="envT"></p><p id="envDiz" role="status"></p>
+    <div id="envBot"><button type="button" id="envZap" style="--c:#25d366">WhatsApp</button><button type="button" id="envDc" style="--c:#5865f2">Discord</button><button type="button" id="envCla" style="--c:#ff8a1f">Meu clã</button><button type="button" id="envCopia" style="--c:#37d6ff">Copiar link</button><button type="button" id="envMais" style="--c:#a45cff">Mais…</button></div>
+    <input type="text" id="envLink" readonly aria-label="Link do replay">
+  </div></div>
+  <div id="fita" class="hidden" role="dialog" aria-labelledby="fitaTi"><div class="cartao"><h3 id="fitaTi">Te mandaram um replay!</h3><p>Assista à partida inteira, com câmera livre.</p><div class="pair"><button type="button" class="ghost" id="fitaNao">AGORA NÃO</button><button type="button" class="big" id="fitaSim">ASSISTIR</button></div></div></div>
   <div id="novo27" class="hidden" role="dialog" aria-labelledby="novo27t"><div class="cartao"><div class="arte"></div><div class="txt"><h3 id="novo27t">Temporada 1: Ano Novo</h3><ul><li>Lia Sete Ondas e Zé Rojão na loja</li><li>Oito skins de arma de 2027, na loja e no passe</li><li>Passe novo: 50 níveis do zero</li><li>Fogos de artifício no céu da ilha</li></ul><button type="button" class="big">BORA!</button></div></div></div>
   <div id="lobby" class="hidden">
     <div id="lobbyView"></div>

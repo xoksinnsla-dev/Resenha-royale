@@ -74,7 +74,7 @@ export class Chefe {
     this.raiva.clear(); this.rede = null; this.path = null; this.preso = 0; this.cd = 1.4;
     this.faz('chega');
     this.aro(x, z, 6.5, QUEDA + 0.15);
-    g.alvos = [...g.actors, this];
+    g.refazAlvos();
     g.hud.banner('O CAPIVARÃO CHEGOU!', 'Quem derrotar o chefão ganha uma arma lendária', '#ffb224', 4);
     g.audio.horn();
     this.desde = g.time;
@@ -150,7 +150,7 @@ export class Chefe {
     const caixa = this.dono;
     this.alive = false; this.morreu = true; this.hp = 0;
     this.faz('morre');
-    g.alvos = g.actors;
+    g.refazAlvos();
     if (this.faixa) this.faixa.visible = false;
     for (const m of this.melancias) this.root.remove(m.m);
     this.melancias.length = 0;

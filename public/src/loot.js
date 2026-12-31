@@ -72,7 +72,7 @@ export class Loot {
     const open = Math.min(1, c.t * 2.6);
     const e = 1 - Math.pow(1 - open, 3);
     _q.setFromAxisAngle(UP, c.ry);
-    _m.compose(_p.set(c.x, c.y, c.z), _q, _s.set(1, 1, 1));
+    _m.compose(_p.set(c.x, c.y, c.z), _q, c.roxo != null ? _s.set(0, 0, 0) : _s.set(1, 1, 1)); // o roxo tem desenho próprio
     this.chestBase.setMatrixAt(i, _m);
     _m2.makeRotationX(-1.95 * e);
     _m2.setPosition(0, 0.45, -0.3);
@@ -93,6 +93,7 @@ export class Loot {
     if (queda) { it.air = true; it.y = y + queda; it.vy = -3; it.pickAt = this.game.time + 0.5; } // chuva de itens
     this.items.push(it);
     this.byId.set(it.id, it);
+    if (this.antes?.has(it.id)) this.taken(it.id, this.antes.get(it.id));
     return it;
   }
 
@@ -104,17 +105,18 @@ export class Loot {
     this.add('ammo', def.ammo, x + (toss ? 0 : 0.55), y, z + (toss ? 0 : 0.25), { id: id + 'm', toss: ox });
   }
 
-  openChest(c, far = false) {
+  openChest(c, far = false, quem = null) {
     if (c.opened) return false;
     c.opened = true;
     if (!far) this.game.manda('o', c.i);
     const R = sorteio(this.game.seed ^ ((c.i + 1) * 7919)), id = 'c' + c.i;
     const fx = Math.sin(c.ry), fz = Math.cos(c.ry);
     const toss = (side) => [fx * 1.7 - fz * side * 1.3, fz * 1.7 + fx * side * 1.3, 4.2];
-    this.spawnWeapon(c.x, c.y, c.z, weighted(CHEST_W, R), weighted(CHEST_R, R), id, toss(0));
+    this.spawnWeapon(c.x, c.y, c.z, weighted(CHEST_W, R), c.roxo != null ? 2 + (R() < 0.5 ? 1 : 0) : weighted(CHEST_R, R), id, toss(0));
     this.add('item', weighted(ITEM_W, R), c.x, c.y, c.z, { id: id + 'a', toss: toss(1) });
     this.add('item', ['coxinha', 'coxinha', 'guarana', 'choco'][(R() * 4) | 0], c.x, c.y, c.z, { id: id + 'b', toss: toss(-1) });
     this.game.audio.chest(c);
+    if (c.roxo != null) this.game.roxos?.abriu(c, quem);
     this.game.effects.sparkle(_p.set(c.x, c.y, c.z), '#ffd34d');
     this.game.effects.burst(_p.set(c.x, c.y + 0.6, c.z), 24, ['#ffd34d', '#fff3b0', '#ffffff'], { speed: 3, up: 2.5, size: 0.06, life: 0.8, g: 7 });
     return true;
@@ -145,7 +147,8 @@ export class Loot {
   }
   taken(id, left) {
     const it = this.byId.get(id);
-    if (!it || !it.alive) return;
+    if (!it) { (this.antes ||= new Map()).set(id, left); return; } // pegaram antes de ele aparecer aqui
+    if (!it.alive) return;
     it.amount = left;
     if (!left) it.alive = false;
   }
@@ -276,7 +279,7 @@ export class Loot {
     }
     _c.set('#ffc933');
     for (const c of this.chests) {
-      if (c.opened || nb >= 300) continue;
+      if (c.opened || c.roxo != null || nb >= 300) continue;
       const dx = c.x - focus.x, dz = c.z - focus.z;
       if (dx * dx + dz * dz > range * range) continue;
       const pulse = 0.55 + Math.sin(t * 3 + c.x) * 0.08;

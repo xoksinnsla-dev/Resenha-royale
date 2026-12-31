@@ -12,6 +12,10 @@ import { DIFFICULTY, DOWN } from './config.js';
 import { NOME_TIME, NOME_TIMES } from './regras.js';
 import { Eventos } from './eventos.js';
 import { Falas } from './falas.js';
+import { Dancas } from './danca.js';
+import { ZonaAzul } from './azul.js';
+import { Roxos } from './roxo.js';
+import { Helis } from './heli.js';
 import { textoMissao, SKINS_ARMA } from './passe.js';
 import { Sync, TYPES } from './sync.js';
 import { Powers } from './powers.js';
@@ -93,12 +97,14 @@ export class Game {
     this.cine = null;
     this.frozen = false;
     this.powers = new Powers(this);
+    this.helis = new Helis(this);
     this.packs = this.actors.filter((a) => a.human && a.petBits).map((a) => new Pets(this, a));
     this.pets = this.packs.find((k) => k.a === this.player) || null;
     this.vehicles = new Vehicles(this);
     this.finaliza = new Finaliza(this);
     this.gatos = new Gatos(this);
     this.caixas = new Caixas(this);
+    this.azul = new ZonaAzul(this); this.roxos = new Roxos(this);
     this.shadows = new CheapShadows(this);
     this.volta = new Volta(this); // fichas e orelhões
     this.chefe = new Chefe(this);
@@ -112,7 +118,7 @@ export class Game {
     this.input.reset();
     this.camera.clearViewOffset();
     this.hud.start(this.player);
-    (this.falas ||= new Falas(this).teclas()).comeca(); this.mochila ||= new Mochila(this); this.mochila.abre(false);
+    (this.falas ||= new Falas(this).teclas()).comeca(); this.mochila ||= new Mochila(this); this.mochila.abre(false); (this.dancas ||= new Dancas(this)).limpa();
     this.x4?.comeca(); this.largada?.comeca();
     const gente = this.actors.filter((a) => a.human).length, time = this.mates(this.player);
     if (!this.x4 && !this.largada) this.hud.banner(time.length === 1 ? 'VOCÊ E ' + time[0].name.toUpperCase() : time.length ? `SEU ${NOME_TIME[this.tam].toUpperCase()} ESTÁ PRONTO` : 'PREPARE-SE!', time.length > 1 ? time.map((m) => m.name).join(', ') + ' e você' : gente > 1 ? `${gente} jogadores e ${this.total - gente} bots na ilha` : this.input.touch ? 'Toque em PULAR quando quiser saltar' : 'Aperte ESPAÇO para saltar do dirigível', '#ffd23f', 4);
@@ -121,6 +127,8 @@ export class Game {
     this.clima.comeca(this);
   }
 
+  // em quem dá para atirar: gente, chefão e helicóptero
+  refazAlvos() { const e = [...(this.chefe?.alive ? [this.chefe] : []), ...(this.helis?.l || []).filter((h) => h.fase === 'voa').map((h) => h.alvo)]; this.alvos = e.length ? [...this.actors, ...e] : this.actors; }
   // evento da partida: vai para os outros aparelhos (quando tem gente)
   manda(...ev) { this.rec?.push(ev); this.net?.send(...ev); }
   // cada tiro vai para a gravação; pela rede, só se alguém de fora puder ver
@@ -203,9 +211,9 @@ export class Game {
     this.net?.close();
     this.net = null;
     this.ev.acaba();
-    this.powers.dispose();
+    this.powers.dispose(); this.helis.dispose();
     for (const k of this.packs) k.dispose();
-    this.vehicles.dispose(); this.gatos.dispose(); this.caixas.dispose();
+    this.vehicles.dispose(); this.gatos.dispose(); this.caixas.dispose(); this.azul.dispose(); this.roxos.dispose();
     this.chefe.dispose(); this.volta.dispose(); this.x4?.dispose(); this.largada?.dispose(); this.mochila?.dispose();
     this.shadows.dispose();
     this.deploy.dispose();
@@ -242,7 +250,7 @@ export class Game {
     const n = this.loot.nearest(actor.pos), som = !n && this.caixas.perto(actor);
     if (som) { this.caixas.liga(actor, som); return; }
     if (!n) return;
-    if (n.chest) { if (this.loot.openChest(n.chest) && actor === this.player) this.feito('baus'); return; }
+    if (n.chest) { if (this.loot.openChest(n.chest, false, actor) && actor === this.player) this.feito('baus'); return; }
     const r = this.loot.take(actor, n.item, true);
     if (r) { this.hud.toast(r.text, r.color); this.audio.pickup(); }
     else this.hud.toast('Já está cheio', '#ffd1d1');
@@ -366,6 +374,7 @@ export class Game {
     this.over = true;
     this.victory = win;
     this.result = { win, place, by, ...mais };
+    this.onAcabou?.(this.result);
     this.endT = win ? 3 : 2.4;
     this.input.unlock();
     const x4 = mais.placar && `${mais.placar[0]} × ${mais.placar[1]}`;
@@ -388,7 +397,7 @@ export class Game {
     for (const b of this.bots) {
       if (this.largada?.ativa) { if (!b.a.remote && b.a.mode === 'ground') this.largada.bot(b, dt); continue; }
       if (parado) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = b.a.intent.jump = false; continue; }
-      if (b.a.alive && !b.a.remote && b.a.mode === 'drive') { b.carona(dt); continue; }
+      if (b.a.alive && !b.a.remote && (b.a.mode === 'drive' || (b.a.mode === 'heli' && b.a.hseat > 0))) { b.carona(dt); continue; }
       if (b.a.alive && !b.a.remote && b.a.mode === 'ground' && !b.a.locked && !b.a.stunT && !b.a.fin) {
         if (b.a.emote) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = false; }
         else b.update(dt);
@@ -412,18 +421,20 @@ export class Game {
     }
     this.separate();
     this.powers.update(dt);
+    this.helis.update(dt);
     this.vehicles.update(dt);
     this.finaliza.update(dt);
     this.gatos.update(dt);
-    this.caixas.update(dt);
+    this.caixas.update(dt); this.roxos.update(dt);
     this.chefe.update(dt);
     this.volta.update(dt);
-    this.x4?.update(dt); this.largada?.update(dt); if (!this.replay) this.mochila?.update();
+    this.x4?.update(dt); this.largada?.update(dt); this.dancas?.update(dt); if (!this.replay) this.mochila?.update();
     if (p.alive && p.mode === 'drive' && p.vehicle) { this.rodou = (this.rodou || 0) + Math.abs(p.vehicle.speed) * dt; if (this.rodou >= 5) { this.feito('metros', Math.floor(this.rodou)); this.rodou %= 1; } }
     this.ev.update(dt);
 
     let ev = null;
     for (let left = ct; left > 1e-4; left -= 0.5) ev = this.zone.update(Math.min(left, 0.5)) || ev; // quem ficou fora alcança os outros
+    this.azul.update(ct);
     if (ev === 'shrink') { this.hud.banner('A TEMPESTADE ESTÁ FECHANDO', 'Vá para dentro do círculo branco', '#d99bff', 3.2); this.audio.warn(); }
     else if (ev === 'phase' && !this.zone.done) this.hud.toast('Nova zona marcada no mapa', '#d99bff');
     for (const a of this.actors) {

@@ -5,7 +5,7 @@ import { Actor, ghostShot, rayWorld } from './actor.js';
 import { Sync, TYPES, TAM, empacota, abrePacote, fechaPacote, meio } from './sync.js';
 import { WEAPONS, BRANCAS } from './config.js';
 import { golpeia } from './brancas.js';
-import { makeHeli } from './powers.js';
+import { modeloHeli, giraHeli, poseHeli, BANCOS, HELI } from './heli.js';
 import { poseFaca } from './caido.js';
 import { VERSAO } from './regras.js';
 import { COMIDAS } from './comer.js';
@@ -177,17 +177,20 @@ export class Cena {
     a.crouching = !!(c.f & 8); it.aim = !!(c.f & 16); a.onGround = !!(c.f & 32); it.sprint = !!(c.f & 64); a.down = !!(c.f & 128);
     Sync.prototype.agua.call(MAO, a, c); Sync.prototype.hold.call(MAO, a, c.w, dt);
     // veículo: uma cópia do que ele dirigia
-    const v = c.mode === 'drive' && c.v >= 0 ? this.game.vehicles.byId.get(c.v) : null, h = c.mode === 'heli', n = v ? c.v : h ? 'h' : null, tem = this.carros.get(a);
+    const v = c.mode === 'drive' && c.v >= 0 ? this.game.vehicles.byId.get(c.v) : null, h = c.mode === 'heli' && !c.lug, n = v ? c.v : h ? 'h' : null, tem = this.carros.get(a);
     // carona: o rumo do veículo vem de quem está no volante
     const chofer = v && c.lug > 0 ? this.rec.cfg.elenco.findIndex((_, j) => { const [z] = this.rec.par(j, this.t); return z?.mode === 'drive' && z.v === c.v && !z.lug; }) : -1;
     if (v) { a.vehicle = { kind: v.kind, k: v.k, alt: m.pitch }; a.seat = c.lug; a.rumo = chofer >= 0 ? this.rec.par(chofer, this.t)[0].yaw : m.yaw; a.pose ||= (b) => this.game.vehicles.pose(b, a); } else if (a.vehicle) { a.vehicle = null; a.seat = 0; a.rumo = null; a.pose = null; }
+    // helicóptero: cada um no seu banco; o desenho acompanha o piloto
+    if (c.mode === 'heli') { const q = c.lug && this.rec.par(c.v, this.t)[0]; a.hseat = c.lug; a.rumo = (q?.mode === 'heli' ? q.yaw : m.yaw) + (BANCOS[c.lug]?.vira || 0); a.pose = a.pose?.heli ? a.pose : Object.assign((b) => poseHeli(b, a), { heli: 1 }); }
+    else if (a.pose?.heli) { a.pose = null; a.hseat = 0; a.rumo = null; }
     if (chofer >= 0 && this.fant.has(chofer)) { if (tem) tem.m.visible = false; return; }
     if (n == null) { if (tem) tem.m.visible = false; return; }
-    if (tem?.n !== n) { if (tem) this.root.remove(tem.m); const m3 = v ? v.g.clone() : makeHeli(); this.root.add(m3); this.carros.set(a, { n, m: m3 }); }
+    if (tem?.n !== n) { if (tem) this.root.remove(tem.m); const m3 = v ? v.g.clone() : modeloHeli(); this.root.add(m3); this.carros.set(a, { n, m: m3 }); }
     const m3 = this.carros.get(a).m; m3.visible = true;
     const bc = v ? v.k.bancos[a.seat] : null, ry = v ? a.rumo : a.yaw, sy = Math.sin(ry), cy = Math.cos(ry);
     m3.position.set(a.pos.x - (bc ? cy * bc.x + sy * bc.z : 0), a.pos.y - (v ? v.k.seat + v.y0 : 0), a.pos.z + (bc ? sy * bc.x - cy * bc.z : 0)); m3.rotation.set(h ? Math.min(0.22, Math.hypot(a.vel.x, a.vel.z) * 0.014) : 0, ry, 0);
-    if (h) this.game.powers.spin(m3, dt);
+    if (h) giraHeli(m3, dt);
   }
   evento(e) {
     const a = this.fant.get(e[2]), g = this.game;
@@ -282,10 +285,11 @@ export class Reprodutor extends Sync {
   // helicóptero e armadura duram bastante: se ainda estavam valendo no instante escolhido, aparecem já no meio
   poder(e, quando, idade) {
     const P = this.game.powers, a = this.game.actors[e[1]], [p, q] = this.rec.par(e[1], quando), n = P.tweens.length;
-    if (!a?.alive || !p?.mode || !(idade < { oliver: 16, elgato: 10.5, pegueogato: 60 }[a.skin])) return;
+    if (!a?.alive || !p?.mode || !(idade < { oliver: HELI.dur + HELI.chega + HELI.sobe + HELI.espera, elgato: 10.5, pegueogato: 60 }[a.skin])) return;
     try {
       this.coloca(a, p, q?.mode ? q : null, quando, quando, 0.01);
-      if (a.skin === 'oliver' && idade > 1.6) { P.fly(a, P.add(makeHeli())); idade -= 1.6; } else this.apply(e);
+      if (a.skin === 'oliver') { this.game.helis.chama(a, idade); return; }
+      this.apply(e);
       for (const w of P.tweens.slice(n)) w.t = idade;
       if (a.skin === 'pegueogato') { const G = this.game.gatos.m.get(a); if (G && e[2]?.w === 'pega') { G.t = idade; G.vida -= idade; a.gatoT = idade > 2.2 ? null : idade; if (idade > 2.2) { a.pose = null; G.est = 'segue'; } } else if (G) G.est = 'segue'; }
       if (a.skin === 'elgato' && idade > 6.25) { P.update(0); a.flyT = 11.25 - idade; }
@@ -332,9 +336,9 @@ export class CamReplay {
       this.ap = this.ap == null || this.ult !== a ? a.pitch * 0.7 : this.ap + (a.pitch * 0.7 - this.ap) * Math.min(1, dt * 9);
       this.ult = a;
       yaw = this.yaw = this.ay + this.oy; pitch = this.pitch = clamp(this.ap + this.op - 0.06, -1.35, 1.2);
-      const dist = avi ? 30 : gr ? 7 : 4, lado = avi || gr ? 0 : 0.7, cp = Math.cos(pitch);
+      const hl = a.mode === 'heli', dist = avi ? 30 : hl ? 12.5 : gr ? 7 : 4, lado = avi || gr ? 0 : 0.7, cp = Math.cos(pitch);
       _f.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
-      _p.set(a.pos.x - Math.cos(yaw) * lado, a.pos.y + (avi ? 4 : gr ? 2 : 1.65), a.pos.z + Math.sin(yaw) * lado); _d.copy(_f).negate();
+      _p.set(a.pos.x - Math.cos(yaw) * lado, a.pos.y + (avi ? 4 : hl ? 3 : gr ? 2 : 1.65), a.pos.z + Math.sin(yaw) * lado); _d.copy(_f).negate();
       const want = Math.max(0.4, Math.min(dist, rayWorld(g.world, _p, _d, dist + 0.3).t - 0.25));
       this.dist = want < this.dist ? want : this.dist + (want - this.dist) * Math.min(1, dt * 7);
       camera.position.copy(_p).addScaledVector(_f, -this.dist);
@@ -369,8 +373,10 @@ export class Arquivo {
     return l.filter((m) => m.v === VERSAO).sort((a, b) => b.id - a.id);
   }
   async salva(rec, meta) {
-    if (rec.dura < 25 || rec.salvo) return;
-    rec.salvo = true;
+    if (rec.dura < 25 || rec.salvo) return rec.salvo;
+    return (rec.salvo = this.poe(rec, meta));
+  }
+  async poe(rec, meta) {
     const id = Date.now(), db = await this.abre();
     meta = { id, v: VERSAO, dura: Math.round(rec.dura), ...meta };
     let u = rec.serializa(), z = false;
@@ -391,5 +397,9 @@ export class Arquivo {
     if (!x) return null;
     return Gravacao.de(x.z ? await passa(x.u, DecompressionStream) : x.u);
   }
+  // a gravação como está guardada, para enviar
+  async bruto(id) { let x = this.mem.get(id); if (!x) { const db = await this.abre(); x = db && await this.pede(db, 'readonly', (_, d) => d.get(id)); } return x || null; }
+  async marca(meta) { const x = this.mem.get(meta.id); if (x) { Object.assign(x.meta, meta); return; } const db = await this.abre(); if (db) await this.pede(db, 'readwrite', (m) => m.put(meta)).catch(() => {}); }
+  static async de(u, z) { return Gravacao.de(z ? await passa(u, DecompressionStream) : u); }
   async apaga(id) { this.mem.delete(id); const db = await this.abre(); if (db) await this.pede(db, 'readwrite', (m, d) => { m.delete(id); d.delete(id); }); }
 }

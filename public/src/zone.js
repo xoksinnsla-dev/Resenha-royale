@@ -3,6 +3,23 @@ import * as THREE from 'three';
 import { ZONES, ZONE_START } from './config.js';
 import { sorteio } from './regras.js';
 
+// sorteia o próximo círculo dentro do atual
+function proxima(rand, terrain, cx, cz, r, nr) {
+  const room = Math.max(0, Math.min(r, 260) - nr) * 0.85;
+  for (let i = 0; i < 60; i++) {
+    const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * room, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (Math.hypot(x, z) < 215 && terrain.heightAt(x, z) > 1 && terrain.slopeAt(x, z) < 0.35) return [x, z];
+  }
+  return [cx, cz];
+}
+// todos os círculos da partida, na ordem (a zona azul precisa saber antes)
+export function circulos(seed, terrain) {
+  const R = sorteio(seed ^ 0x20e4), l = [];
+  let x = 0, z = 0, r = ZONE_START;
+  for (const s of ZONES) { [x, z] = proxima(R, terrain, x, z, r, s.r); r = s.r; l.push({ x, z, r }); }
+  return l;
+}
+
 export class Zone {
   constructor(game) {
     this.game = game;
@@ -49,16 +66,7 @@ export class Zone {
   pickNext() {
     const spec = ZONES[this.phase];
     if (!spec) { this.done = true; return; }
-    const terrain = this.game.world.terrain;
-    const room = Math.max(0, Math.min(this.r, 260) - spec.r) * 0.85;
-    let x = this.cx, z = this.cz;
-    for (let i = 0; i < 60; i++) {
-      const a = this.rand() * Math.PI * 2, d = Math.sqrt(this.rand()) * room;
-      const tx = this.cx + Math.cos(a) * d, tz = this.cz + Math.sin(a) * d;
-      if (Math.hypot(tx, tz) < 215 && terrain.heightAt(tx, tz) > 1 && terrain.slopeAt(tx, tz) < 0.35) { x = tx; z = tz; break; }
-    }
-    this.nx = x;
-    this.nz = z;
+    [this.nx, this.nz] = proxima(this.rand, this.game.world.terrain, this.cx, this.cz, this.r, spec.r);
     this.nr = spec.r;
   }
 

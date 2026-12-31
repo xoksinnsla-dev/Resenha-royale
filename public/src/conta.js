@@ -1,7 +1,7 @@
 // Perfil do jogador (R.P., personagens, ranque), amigos e procura de partida.
 // O mesmo lobby funciona de três jeitos: com o servidor do site, na sala ao vivo do Claude ou só neste aparelho.
 import { abriu, temporadaDe } from './temporada.js';
-import { DA_FESTA, compraIlha, temIlha, ILHA, pedidoX1, PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
+import { abreBau, temBau, valorX1, DA_FESTA, compraIlha, temIlha, ILHA, pedidoX1, PRECOS, INICIAL, VAGAS, perfilNovo, premioRP, pontosRanque, limpaNick, montaElenco, cabem, nivelDe, timeOk, DIFICULDADE_RANQUE } from './regras.js';
 import { SKINS_ARMA, extrasNovos, emDia, fimDa, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso } from './passe.js';
 import { arrumaCaes, mexeCaes, bitsCaes } from './matilha.js';
 import { ServidorLink, SalaLink } from './link.js';
@@ -67,6 +67,15 @@ export class ContaLocal extends Conta {
     this.salvaEx();
     return {};
   }
+  async bauRoxo(k, m) {
+    const r = abreBau(this.ex, m, k, new Date().toDateString());
+    this.perfil.rp += r.rp; this.perfil.total += r.rp;
+    this.salvaEx();
+    return r;
+  }
+  // X1 valendo R.P. sem servidor: cada aparelho mexe na própria conta
+  poeX1(v) { this.perfil.rp = Math.max(0, this.perfil.rp - v); this.salva(); }
+  fimX1(v, r) { this.perfil.rp += r.win ? v * 2 : r.empate ? v : 0; this.salva(); }
   async cao({ a, id }) {
     const r = mexeCaes(this.ex, a, id, this.perfil.rp);
     if (r.erro) return r;
@@ -118,7 +127,7 @@ export class ContaLocal extends Conta {
     return { seed, modo, tam, eu: 0, diff: diff || difDe(modo, this.perfil.pr), elenco: montaElenco([[eu]], { modo, ...(modo === 'x4' ? {} : { total: bots + 1 }), tam, seed }), link: null };
   }
   // X1 contra um bot
-  soloX1(o, diff) { const seed = semente(); return { seed, modo: 'x1', tam: 1, x1: pedidoX1(o), eu: 0, diff: diff || 'medio', elenco: montaElenco([[this.eu(0)]], { modo: 'x1', tam: 1, seed }), link: null }; }
+  soloX1(o, diff) { const seed = semente(); return { seed, modo: 'x1', tam: 1, x1: { ...pedidoX1(o), v: 0 }, eu: 0, diff: diff || 'medio', elenco: montaElenco([[this.eu(0)]], { modo: 'x1', tam: 1, seed }), link: null }; }
   desafia() {}
   async procura(o) { return this.solo(o); }
   cancela() {}
@@ -175,8 +184,8 @@ export class ContaSala extends ContaLocal {
     for (const p of this.outros()) {
       const d = p.presence.d, n = limpaNick(p.presence.n) || 'Convidado';
       if (!d || d.p !== eu) continue;
-      if (d.k && this.d?.k && this.d.p === p.peer) { if (p.peer > eu) return this.montaX1(p); continue; } // os dois se chamaram
-      if (d.k && !this.jaVi.has('d' + d.k)) { this.jaVi.add('d' + d.k); this.emit('x1', { id: p.peer, n, k: d.k, ...pedidoX1({ arena: d.a, hab: d.h }) }); }
+      if (d.k && this.d?.k && this.d.p === p.peer && valorX1(d.v) === valorX1(this.d.v)) { if (p.peer > eu) return this.montaX1(p); continue; } // os dois se chamaram
+      if (d.k && !this.jaVi.has('d' + d.k)) { this.jaVi.add('d' + d.k); this.emit('x1', { id: p.peer, n, k: d.k, ...pedidoX1({ arena: d.a, hab: d.h, v: d.v }) }); }
       if (this.d?.k && d.sim === this.d.k) return this.montaX1(p);
       if (this.d?.k && d.nao === this.d.k) { this.d = null; this.anuncia(); this.emit('x1nao', `${n} não quis o X1 agora`); }
     }
@@ -193,14 +202,14 @@ export class ContaSala extends ContaLocal {
   aceitaConvite(c) { this.g = { c: c.c, k: semente(), l: 0, p: 0 }; this.anuncia(); this.olha(); }
   sairGrupo() { this.g = null; this.grupo = null; this.anuncia(); this.emit('muda'); }
 
-  desafia(id, o) { const x = pedidoX1(o); this.d = { p: id, k: semente(), a: x.arena, h: x.hab }; this.anuncia(); this.olha(); }
+  desafia(id, o) { const x = pedidoX1(o); this.d = { p: id, k: semente(), a: x.arena, h: x.hab, v: x.v }; this.anuncia(); this.olha(); }
   desisteX1() { this.d = null; this.anuncia(); }
   aceitaX1(c) { this.d = { p: c.id, sim: c.k }; this.anuncia(); this.olha(); }
   recusaX1(c) { this.d = { p: c.id, nao: c.k }; this.anuncia(); }
   montaX1(o) {
     if (this.montando) return;
     const eu = this.meuId(), seed = semente(), g = [{ peer: eu, pr: this.presenca() }, { peer: o.peer, pr: o.presence }].map((y) => [this.vaga(y)]), elenco = montaElenco(g, { tam: 1, modo: 'x1', seed });
-    const m = { i: 'm' + seed.toString(36), s: seed, m: 'x1', d: 1, f: 'medio', x: { arena: this.d.a, hab: this.d.h }, r: elenco.map((e, i) => [e.id, e.n, e.s, 0, i, e.a || []]) };
+    const m = { i: 'm' + seed.toString(36), s: seed, m: 'x1', d: 1, f: 'medio', x: { arena: this.d.a, hab: this.d.h, v: this.d.v }, r: elenco.map((e, i) => [e.id, e.n, e.s, 0, i, e.a || []]) };
     this.jaVi.add(m.i); this.montando = true;
     this.canal(m.i, true).then((c) => [c, 1], async () => [await this.canal(m.i, false), 0]).then(([c, z]) => { this.montando = false; m.z = z; this.entra(m, m.r.findIndex((x) => x[0] === eu), c); });
   }
@@ -287,6 +296,7 @@ export class ContaServidor extends Conta {
   arma(o) { return this.api('arma', o); }
   cao(o) { return this.api('cao', o); }
   ilha(m, o) { return this.api('ilha', { m, ...o }); }
+  bauRoxo(k) { return this.partida ? this.api('bau', { m: this.partida, k }) : Promise.resolve({ rp: 0, erro: 'O baú roxo só dá R.P. na partida online' }); }
   feitos(f) { return this.partida ? this.api('feitos', { m: this.partida, f }) : Promise.resolve({}); }
   passe(o) { return this.api('passe', o); }
   pedeCla(o) { return this.api('cla', o); }
@@ -334,7 +344,7 @@ export class ContaServidor extends Conta {
   sairGrupo() { this.manda({ t: 'larga' }); }
   desafia(id, o) { this.manda({ t: 'x1', id, ...pedidoX1(o) }); }
   desisteX1(id) { this.manda({ t: 'x1sai', id }); }
-  aceitaX1(c) { this.manda({ t: 'x1sim', id: c.id }); }
+  aceitaX1(c) { this.manda({ t: 'x1sim', id: c.id, v: c.v }); }
   recusaX1(c) { this.manda({ t: 'x1nao', id: c.id }); }
   procura({ modo, tam }) {
     if (!this.manda({ t: 'fila', modo, tam })) return Promise.resolve(null);

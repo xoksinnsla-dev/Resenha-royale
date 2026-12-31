@@ -1,6 +1,6 @@
 // Skins de arma, missões, Passe da Resenha (com Pix) e clãs. Entra como uma camada da mesa principal (hub.js).
 import { nomeDa } from '../public/src/temporada.js';
-import { PRECOS, limpaNick, compraIlha, temIlha, ILHA } from '../public/src/regras.js';
+import { PRECOS, limpaNick, compraIlha, abreBau, temBau, temIlha, ILHA } from '../public/src/regras.js';
 import { SKINS_ARMA, PRECO_PASSE, extrasNovos, emDia, somaFeitos, limpaFeitos, pegaPasse, prontos, usaArma, daArma, armasEmUso, fimDa, temporadaDe } from '../public/src/passe.js';
 import { arrumaCaes, mexeCaes, bitsCaes } from '../public/src/matilha.js';
 import { chavePix, pixCopia } from '../public/src/pix.js';
@@ -22,6 +22,7 @@ export const Extras = (Base) => class extends Base {
       CREATE TABLE IF NOT EXISTS clamem (jogador TEXT PRIMARY KEY, cla TEXT NOT NULL, pontos INTEGER DEFAULT 0, desde INTEGER);
       CREATE INDEX IF NOT EXISTS mem_cla ON clamem (cla);
       CREATE TABLE IF NOT EXISTS clapede (jogador TEXT, cla TEXT, PRIMARY KEY (jogador, cla));
+      CREATE TABLE IF NOT EXISTS apostas (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, v INTEGER NOT NULL, criado INTEGER NOT NULL);
     `);
   }
 
@@ -45,6 +46,43 @@ export const Extras = (Base) => class extends Base {
     if (r.gasta) this.sql.exec('UPDATE jogadores SET rp = rp - ? WHERE id = ?', r.gasta, j.id);
     this.poeEx(j.id, e);
     return this.ficha(this.jogador(j.id));
+  }
+  // ---------- X1 valendo R.P. ----------
+  // tira dos dois antes de a partida abrir; o que está guardado aqui ainda não é de ninguém
+  poeAposta(id, a, b, v) {
+    const r = this.sql.exec('SELECT id FROM jogadores WHERE id IN (?, ?) AND rp >= ?', a, b, v).toArray();
+    if (a === b || r.length !== 2) return false;
+    this.sql.exec('UPDATE jogadores SET rp = rp - ? WHERE id IN (?, ?)', v, a, b);
+    this.sql.exec('INSERT INTO apostas (id, a, b, v, criado) VALUES (?, ?, ?, ?, ?)', id, a, b, v, agora());
+    for (const x of [a, b]) this.atualiza(x);
+    return true;
+  }
+  // quem = id de quem venceu; sem vencedor, cada um recebe o seu de volta. Só funciona uma vez por partida
+  fechaAposta(id, quem = null) {
+    const x = this.um('SELECT * FROM apostas WHERE id = ?', id);
+    if (!x) return;
+    this.sql.exec('DELETE FROM apostas WHERE id = ?', id);
+    if (quem === x.a || quem === x.b) this.sql.exec('UPDATE jogadores SET rp = rp + ? WHERE id = ?', x.v * 2, quem);
+    else this.sql.exec('UPDATE jogadores SET rp = rp + ? WHERE id IN (?, ?)', x.v, x.a, x.b);
+    for (const y of [x.a, x.b]) this.atualiza(y);
+  }
+  // partida que sumiu sem dar resultado (servidor reiniciou): devolve
+  devolveVelhas() { for (const { id } of this.sql.exec('SELECT id FROM apostas WHERE criado < ?', agora() - 45 * 60e3).toArray()) this.fechaAposta(id); }
+  async fimX1(id, quem) { this.fechaAposta(id, quem); return true; }
+
+  // baú roxo: só quem está na partida, cada baú uma vez, com limite por dia
+  bau(j, c) {
+    const g = this.um('SELECT * FROM jogo WHERE jogador = ?', j.id), k = c.k | 0;
+    if (!g || g.m !== String(c.m) || !temBau(g.modo) || agora() - g.ini > 40 * 60e3 || agora() - g.ini < 12e3) return { rp: 0, erro: 'Este baú roxo não dá R.P.' };
+    const l = (this.roxos ||= new Map()), ja = l.get(g.m) || new Set();
+    if (ja.has(k)) return { rp: 0, erro: 'Alguém abriu esse baú primeiro' };
+    const e = this.ex(j.id), r = abreBau(e, g.m, k, new Date(agora() - 3 * 3600e3).toISOString().slice(0, 10));
+    this.poeEx(j.id, e);
+    if (!r.rp) return r;
+    if (l.size > 400) l.clear();
+    ja.add(k); l.set(g.m, ja);
+    this.ganhaRp(j.id, r.rp);
+    return { ...this.ficha(this.jogador(j.id)), rp: r.rp };
   }
   // cachorros: comprar, levar junto ou deixar em casa
   cao(j, c) {
@@ -203,7 +241,7 @@ export const Extras = (Base) => class extends Base {
   }
   apagaCla(id) {
     const l = this.sql.exec('SELECT jogador FROM clamem WHERE cla = ?', id).toArray();
-    this.sql.exec('DELETE FROM clamem WHERE cla = ?', id); this.sql.exec('DELETE FROM clapede WHERE cla = ?', id); this.sql.exec('DELETE FROM clas WHERE id = ?', id);
+    this.sql.exec('DELETE FROM clamem WHERE cla = ?', id); this.sql.exec('DELETE FROM clapede WHERE cla = ?', id); this.sql.exec('DELETE FROM clafita WHERE cla = ?', id); this.sql.exec('DELETE FROM clas WHERE id = ?', id);
     for (const { jogador } of l) this.atualiza(jogador);
   }
   cla(j, c) {
@@ -253,7 +291,7 @@ export const Extras = (Base) => class extends Base {
   verCla(id) {
     const c = this.claDe(id);
     if (!c) return null;
-    return { ...this.detalheCla(c.id), lider: c.lider, pedidos: c.lider ? this.sql.exec('SELECT j.id, j.nick, j.skin, j.pr FROM clapede p JOIN jogadores j ON j.id = p.jogador WHERE p.cla = ? LIMIT 30', c.id).toArray().map((x) => ({ id: x.id, n: x.nick, s: x.skin, pr: x.pr })) : [] };
+    return { ...this.detalheCla(c.id), fitas: this.fitasDoCla(c.id), lider: c.lider, pedidos: c.lider ? this.sql.exec('SELECT j.id, j.nick, j.skin, j.pr FROM clapede p JOIN jogadores j ON j.id = p.jogador WHERE p.cla = ? LIMIT 30', c.id).toArray().map((x) => ({ id: x.id, n: x.nick, s: x.skin, pr: x.pr })) : [] };
   }
   esquece(id) {
     this.saiCla(id);

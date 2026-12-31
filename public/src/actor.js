@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { createCharacter } from './characters.js';
 import { Animator } from './animator.js';
 import { weaponMesh, weaponMeta } from './weapons.js';
-import { engatinha, poseVitima, BOTE } from './caido.js';
+import { engatinha, poseVitima, desliza, BOTE } from './caido.js';
+import { TOMATE } from './powers.js';
 import { NADO, fisicaNado, entraNaAgua, pintaNado, poseNado, rasa, mergulho } from './agua.js';
 import { acha, comecaSubir, passoSubir, poseSubir, sobeDeLonge } from './escala.js';
 import { come, larga, COMIDAS } from './comer.js';
@@ -49,6 +50,7 @@ export class Actor {
     this.face = this.feet = 0; this.lastYaw = 0; this.pvx = this.pvz = 0; this.idleT = 0; this.turning = false; this.slowT = 0;
     this.mode = 'ground';
     this.nada = false; this.sobe = null; this.comida = null;
+    this.heli = null; this.hseat = 0; this.sobeHeli = null;
     this.vehicle = null; this.seat = 0; this.entra = null; this.rumo = null; this.passo = 0;
     this.intent = { x: 0, z: 0, sprint: false, jump: false, crouch: false, aim: false, fire: false, reload: false };
     this.aimPoint = new THREE.Vector3(0, 1.4, 10);
@@ -74,7 +76,7 @@ export class Actor {
 
   get weapon() { return this.cur >= 0 ? this.slots[this.cur] : null; }
   // carona sentado: pode mirar, atirar e se curar
-  get carona() { return this.mode === 'drive' && this.seat > 0 && !this.entra; }
+  get carona() { return (this.mode === 'drive' && this.seat > 0 && !this.entra) || (this.mode === 'heli' && this.hseat > 0 && !this.sobeHeli); }
   get def() { const w = this.weapon; return w ? WEAPONS[w.type] : null; }
   eye(out) { return out.set(this.pos.x, this.pos.y + (this.crouching ? 1.02 : 1.42), this.pos.z); }
 
@@ -181,6 +183,7 @@ export class Actor {
     if (this.nada) return fisicaNado(this, dt);
     const M = this.game.ev.mod(this), it = this.intent, w = this.game.world, p = this.pos, v = this.vel;
     this.crouching = (it.crouch || this.down) && this.onGround;
+    const desl = this.isPlayer ? desliza(this, dt) : 0;
     const mult = this.isPlayer && !this.down ? this.game.pets?.corre || 1 : 1;
     let speed = this.down ? DOWN.speed * (this.carga > 0 ? BOTE.forca : 1) : this.crouching || it.aim ? MOVE.walk : it.sprint ? MOVE.sprint : MOVE.run;
     if (this.healing) speed = MOVE.walk;
@@ -210,8 +213,9 @@ export class Actor {
     // arranca com força, ganha o pique aos poucos e freia com o próprio peso
     const rate = !this.onGround ? 2.4 : l < 0.1 ? 11 : cur > 4.6 && speed > cur ? 5 : 10;
     const k = 1 - Math.exp(-rate * dt);
-    v.x += (dx * speed - v.x) * k;
-    v.z += (dz * speed - v.z) * k;
+    if (desl) { v.x = this.desl.x * desl * M.vel; v.z = this.desl.z * desl * M.vel; }
+    else if (this.barriga > 0 && this.down && this.onGround) { this.barriga -= dt; const q = Math.exp(-3.2 * dt); v.x *= q; v.z *= q; if (Math.random() < dt * 16) this.game.effects.dust(_a.set(p.x, p.y + 0.05, p.z), 2); }
+    else { v.x += (dx * speed - v.x) * k; v.z += (dz * speed - v.z) * k; }
     // pular de frente para um muro escala; no ar, empurrando contra a beirada, ele agarra sozinho
     if (this.isPlayer && !this.down && (it.jump || (!this.onGround && l > 0.35 && v.y < 2.2)) && this.trepa(l > 0.1 ? dx : Math.sin(this.yaw), l > 0.1 ? dz : Math.cos(this.yaw), it.jump ? undefined : 2.1)) return;
     if (it.jump && this.onGround && !it.crouch && !this.down) {
@@ -233,7 +237,7 @@ export class Actor {
     const g = this.groundAt(), sup = w.agua(p.x, p.z);
     if (sup != null && g < sup - NADO.fundo && ny <= sup - NADO.fundo + 0.03) { p.y = ny; entraNaAgua(this, v.y); return; }
     if (ny <= g || (this.onGround && v.y <= 0 && ny - g < 0.45)) {
-      if (this.down && !this.onGround) { v.x *= 0.45; v.z *= 0.45; this.game.effects.dust(_a.set(p.x, g + 0.05, p.z), 5); } // fim do bote: escorrega de barriga
+      if (this.down && !this.onGround) { v.x *= 0.8; v.z *= 0.8; this.game.effects.dust(_a.set(p.x, g + 0.05, p.z), 5); } // fim do bote: escorrega de barriga
       if (!this.onGround && v.y < -7.5) this.slowT = Math.min(0.5, -v.y * 0.035);
       if (!this.onGround && v.y < -5) {
         if (this.isPlayer) this.game.audio.land(v.y < -10);
@@ -342,6 +346,7 @@ export class Actor {
     if (this.armor && !info.zone && (this.suitT == null || this.suitT > 5)) { amount *= 0.6; this.game.powers.clang(this); }
     if (this.isPlayer && this.game.pets) amount *= this.game.pets.segura(info);
     if (info.mata) amount = Math.max(amount, this.hp + this.shield + 1);
+    if (this.cantado && from) amount = Math.min(amount, TOMATE.teto); // de joelhos na música: ninguém leva tudo de uma vez
     let a = amount;
     const real = Math.min(amount, this.hp + (info.zone ? 0 : this.shield));
     if (!info.zone && !info.direct && this.shield > 0) {
@@ -354,7 +359,7 @@ export class Actor {
     if (!info.zone) { this.anim.hurt(); this.lastHurt = this.game.time; }
     if (info.slow) this.slowT = Math.max(this.slowT, info.slow);
     if (info.empurra && from && this.mode === 'ground' && !this.locked && !this.sobe) { const dx = this.pos.x - from.pos.x, dz = this.pos.z - from.pos.z, l = Math.hypot(dx, dz) || 1; this.vel.x += (dx / l) * info.empurra; this.vel.z += (dz / l) * info.empurra; if (info.empurra > 5 && this.onGround && !this.nada) { this.vel.y = 3.4; this.onGround = false; } }
-    if (from) { this.hurtBy = from; from.damageDealt += real; }
+    if (from) { this.hurtBy = from; from.damageDealt += real; this.game.powers.apanhou(this, real); }
     if (this.hp <= 0.5 && !this.down && this.isPlayer && this.game.pets?.rescue()) return amount;
     if (this.hp <= 0.5) {
       if (!this.down && this.game.partnerUp(this)) this.knock(from, info);
@@ -377,6 +382,7 @@ export class Actor {
     this.carga = 0;
     if (!on) { this.downBy = null; this.pose = null; this.char.bones.root.position.y = 0; return; }
     if (this.vehicle && !this.remote) this.game.vehicles.exit(this);
+    if (this.heli) this.game.helis.solta(this);
     this.healing = this.reloadT = this.emote = null; this.sobe = null;
     this.numsT = this.invertT = this.burnT = 0;
     this.intent.fire = this.intent.aim = false;
@@ -421,7 +427,7 @@ export class Actor {
 
   // corpo e pés não giram colados na câmera: a cabeça vai primeiro, os pés dão passinhos depois
   turnBody(dt) {
-    if (this.mode === 'drive' && this.rumo != null) { this.lastYaw = this.yaw; this.yawRate = 0; this.lookYaw = 0; this.turning = false; this.face = this.feet = this.rumo; return; }
+    if ((this.mode === 'drive' || this.mode === 'heli') && this.rumo != null) { this.lastYaw = this.yaw; this.yawRate = 0; this.lookYaw = 0; this.turning = false; this.face = this.feet = this.rumo; return; }
     const rate = angleDiff(this.yaw, this.lastYaw) / Math.max(dt, 0.004);
     this.lastYaw = this.yaw;
     this.yawRate = rate;
@@ -466,7 +472,7 @@ export class Actor {
     if (this.char.meshLow) { this.char.mesh.visible = !low; this.char.meshLow.visible = low; }
     if (this.char.lens) this.char.lens.visible = camDist < 30;
     const dead = this.mode === 'dead';
-    g.visible = this.mode !== 'plane' && this.mode !== 'heli' && !(this.invisT > 0 && this.team !== this.game.player.team) && (this.isPlayer || camDist < view) && !(dead && this.deadTime > 2.8);
+    g.visible = this.mode !== 'plane' && !(this.invisT > 0 && this.team !== this.game.player.team) && (this.isPlayer || camDist < view) && !(dead && this.deadTime > 2.8);
     if (dead) {
       const before = this.deadTime;
       this.deadTime += dt;
@@ -489,7 +495,7 @@ export class Actor {
     const lx = this.vel.x * c - this.vel.z * s, lz = this.vel.x * s + this.vel.z * c;
     const comGato = this.gatoT != null && this.gatoT < 2.1; // mãos ocupadas só enquanto ele pega o gato
     const agua = this.nada && this.mode === 'ground' && !this.pego && !this.fin, subindo = this.sobe && !agua;
-    const armed = w && !agua && !subindo && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !comGato && (this.mode !== 'drive' || this.carona);
+    const armed = w && !agua && !subindo && !this.healing && !this.emote && !this.down && !this.reviving && !this.fin && !comGato && ((this.mode !== 'drive' && this.mode !== 'heli') || this.carona);
     const ax = (this.vel.x - this.pvx) / step, az = (this.vel.z - this.pvz) / step;
     this.pvx = this.vel.x; this.pvz = this.vel.z;
     const walk = this.mode === 'ground' && !this.locked;
@@ -500,14 +506,14 @@ export class Actor {
       gl = h(0.17); gr = h(-0.17);
     }
     this.anim.update(dt, {
-      mode: this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' ? 'ground' : this.mode,
-      speed: agua || subindo ? 0 : this.mode === 'drive' ? this.passo : this.mode === 'fly' || this.mode === 'launch' ? 0 : sp,
-      dirX: sp > 0.1 && this.mode !== 'drive' ? lx / sp : 0,
-      dirZ: sp > 0.1 && this.mode !== 'drive' ? lz / sp : 1,
-      onGround: this.onGround || agua || subindo || this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch',
+      mode: this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' || this.mode === 'heli' ? 'ground' : this.mode,
+      speed: agua || subindo ? 0 : this.mode === 'drive' ? this.passo : this.mode === 'fly' || this.mode === 'launch' || this.mode === 'heli' ? 0 : sp,
+      dirX: sp > 0.1 && this.mode !== 'drive' && this.mode !== 'heli' ? lx / sp : 0,
+      dirZ: sp > 0.1 && this.mode !== 'drive' && this.mode !== 'heli' ? lz / sp : 1,
+      onGround: this.onGround || agua || subindo || this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' || this.mode === 'heli',
       vy: this.vel.y,
-      crouching: this.crouching,
-      sprint: this.intent.sprint && sp > 5.8 && this.game.time - this.lastShot > 0.6,
+      crouching: this.crouching, slide: this.crouching && this.onGround && !this.down && this.mode === 'ground' && !agua && !subindo && sp > (this.desl ? 3.4 : 5.2),
+      sprint: this.intent.sprint && !this.crouching && sp > 5.8 && this.game.time - this.lastShot > 0.6,
       weapon: armed && !def.melee ? { hold: def.hold, kick: def.kick, left: this.meta.left } : null,
       aiming: this.intent.aim,
       aimPitch: this.pitch,

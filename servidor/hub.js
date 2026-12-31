@@ -1,8 +1,9 @@
 // Contas, amigos, dupla, fila e prêmios. Uma única "mesa" para o site inteiro, com banco próprio.
 import { DurableObject } from 'cloudflare:workers';
 import { Extras } from './extras.js';
+import { Fitas } from './fitas.js';
 import { abriu, adianta } from '../public/src/temporada.js';
-import { DA_FESTA, PRE, pedidoX1, PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
+import { DA_FESTA, PRE, pedidoX1, valorX1, PRECOS, INICIAL, VAGAS, TODOS, EVENTOS, TIMES, VAGAS_X4, timeOk, mimoOk, cabem, limpaNick, montaElenco, nivelDe, premioRP, pontosRanque, DIFICULDADE_RANQUE } from '../public/src/regras.js';
 
 const DIA = 86400e3, ANO = 365 * DIA;
 const json = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
@@ -18,7 +19,7 @@ const LOGINS = {
   discord: { id: 'DISCORD_ID', chave: 'DISCORD_CHAVE', vai: 'https://discord.com/oauth2/authorize', troca: 'https://discord.com/api/oauth2/token', quem: 'https://discord.com/api/users/@me', escopo: 'identify', sub: (u) => u.id, nome: (u) => u.global_name || u.username },
 };
 
-export class Hub extends Extras(DurableObject) {
+export class Hub extends Fitas(Extras(DurableObject)) {
   constructor(ctx, env) {
     super(ctx, env); adianta(env.SALTO);
     this.sql = ctx.storage.sql;
@@ -36,7 +37,7 @@ export class Hub extends Extras(DurableObject) {
       CREATE TABLE IF NOT EXISTS ajustes (k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS banidos (jogador TEXT PRIMARY KEY, ate INTEGER);
     `);
-    this.criaExtras();
+    this.criaExtras(); this.criaFitas();
     this.eventos = new Map(Object.entries(this.ajuste('eventos') || {}));
     this.dobro = this.ajuste('dobro') || 0;
     // o ADM vale enquanto a chave secreta do site for a mesma que ele usou para entrar
@@ -113,9 +114,10 @@ export class Hub extends Extras(DurableObject) {
       if (rota === '/api/arma') return json(this.arma(j, c));
       if (rota === '/api/cao') return json(this.cao(j, c));
       if (rota === '/api/ilha') return json(this.ilha(j, c));
+      if (rota === '/api/bau') return json(this.bau(j, c));
       if (rota === '/api/feitos') return json(this.feitos(j, c));
       if (rota === '/api/passe') return json(await this.passe(j, c, url.origin));
-      if (rota === '/api/cla') return this.folga('cla' + j.id, 60, 60e3) ? json(this.cla(j, c)) : json({ erro: 'Calma: espere um pouquinho' });
+      if (rota === '/api/cla') return this.folga('cla' + j.id, 60, 60e3) ? json(c.a === 'fita' ? await this.fitaCla(j, c) : this.cla(j, c)) : json({ erro: 'Calma: espere um pouquinho' });
       if (rota === '/api/conta') return await this.conta(req, j, c, ip);
       if (rota === '/api/entrar') return await this.entrar(req, j, c, ip);
       if (rota === '/api/sair') { const n = this.novo(''); return json(this.ficha(n), await this.abreSessao(req, n.id)); }
@@ -123,6 +125,8 @@ export class Hub extends Extras(DurableObject) {
       if (rota === '/api/apagar') {
         for (const w of this.ctx.getWebSockets(j.id)) { try { w.close(4000, 'conta apagada'); } catch { /* já fechou */ } }
         this.esquece(j.id);
+        this.sql.exec('DELETE FROM clafita WHERE jogador = ?', j.id);
+        await this.gaveta().apagaFitasDe(j.id).catch(() => {});
         this.sql.exec('DELETE FROM amigos WHERE a = ? OR b = ?', j.id, j.id);
         this.sql.exec('DELETE FROM logins WHERE jogador = ?', j.id);
         if (!this.banido(j.id)) this.sql.exec('DELETE FROM banidos WHERE jogador = ?', j.id);
@@ -142,6 +146,7 @@ export class Hub extends Extras(DurableObject) {
     let j = await this.quem(req), h = {};
     if (!j) { j = this.novo(''); h = await this.abreSessao(req, j.id); }
     this.sql.exec('UPDATE jogadores SET visto = ? WHERE id = ?', Date.now(), j.id);
+    if (Date.now() - (this.velhas || 0) > 300e3) { this.velhas = Date.now(); this.devolveVelhas(); j = this.jogador(j.id); }
     if (Date.now() - this.faxina > DIA) {
       // convidado que nunca jogou e sumiu há um mês sai do banco
       this.faxina = Date.now();
@@ -347,11 +352,14 @@ export class Hub extends Extras(DurableObject) {
       if (!saoAmigos(b)) return nao('Adicione como amigo primeiro');
       if (!o) return nao('Seu amigo saiu do jogo');
       if (o.m) return nao('Seu amigo está numa partida');
-      const la = (this.desafios ||= new Map()).get(b + id);
-      if (la && Date.now() - la.q < 90e3) return this.abreX1(b, id, la);
-      this.desafios.set(id + b, { ...pedidoX1(m), q: Date.now() });
+      const la = (this.desafios ||= new Map()).get(b + id), pd = pedidoX1(m);
+      if (pd.v > eu.rp) return nao(`Você só tem ${eu.rp} R.P.`);
+      if (pd.v > (this.jogador(b)?.rp || 0)) return nao('Seu amigo não tem R.P. para esse valor');
+      if (la && Date.now() - la.q < 90e3 && la.v === pd.v) return this.abreX1(b, id, la);
+      if (la) this.desafios.delete(b + id); // valor diferente: vira contraproposta
+      this.desafios.set(id + b, { ...pd, q: Date.now() });
       if (this.desafios.size > 2000) this.desafios.clear();
-      return this.manda(b, { t: 'x1', de: { id, n: this.nomeCom(eu) }, ...pedidoX1(m) });
+      return this.manda(b, { t: 'x1', de: { id, n: this.nomeCom(eu) }, ...pd });
     }
     if (m.t === 'x1sai') return this.desafios?.delete(id + String(m.id));
     if (m.t === 'x1nao') { const a = String(m.id); if (this.desafios?.delete(a + id)) this.manda(a, { t: 'x1nao', x: `${eu.nick} não quis o X1 agora` }); return; }
@@ -360,6 +368,8 @@ export class Hub extends Extras(DurableObject) {
       if (!d || Date.now() - d.q > 90e3) return aviso('Esse desafio venceu');
       if (!o) return aviso('Seu amigo saiu do jogo');
       if (o.m) return aviso('Seu amigo já entrou em outra partida');
+      if (valorX1(m.v) !== d.v) return aviso('O valor do X1 mudou: peça para chamar de novo');
+      if (d.v > eu.rp) { this.desafios.delete(a + id); this.manda(a, { t: 'x1nao', x: `${eu.nick} não tem R.P. para esse valor` }); return aviso(`Você só tem ${eu.rp} R.P.`); }
       if (this.banido(id)) return aviso(this.textoBan(this.banido(id)));
       return this.abreX1(a, id, d);
     }
@@ -427,15 +437,18 @@ export class Hub extends Extras(DurableObject) {
   abreX1(a, b, d) {
     this.desafios.delete(a + b); this.desafios.delete(b + a);
     this.saiFila(a, true); this.saiFila(b, true);
-    return this.lanca([[this.vaga(a, true)], [this.vaga(b, true)]], { modo: 'x1', tam: 1, diff: 'medio', x1: { arena: d.arena, hab: d.hab } });
+    const id = sorte(8);
+    if (d.v && !this.poeAposta(id, a, b, d.v)) { for (const x of [a, b]) { this.manda(x, { t: 'x1nao', x: 'Alguém ficou sem R.P. para esse valor' }); } return; }
+    return this.lanca([[this.vaga(a, true)], [this.vaga(b, true)]], { modo: 'x1', tam: 1, diff: 'medio', x1: { arena: d.arena, hab: d.hab, v: d.v }, id });
   }
   // abre a sala da partida e avisa todo mundo
-  async lanca(grupos, { modo, tam, diff, x1 }) {
-    const todos = grupos.flat(), id = sorte(8), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam, modo, seed }), bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
+  async lanca(grupos, { modo, tam, diff, x1, id = sorte(8) }) {
+    const todos = grupos.flat(), seed = crypto.getRandomValues(new Uint32Array(1))[0], elenco = montaElenco(grupos, { tam, modo, seed }), bilhetes = elenco.map((e) => (e.h ? sorte(12) : null));
     try {
-      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
+      await this.env.PARTIDA.get(this.env.PARTIDA.idFromName(id), { locationHint: 'sam' }).abre({ id, seed, modo, v: x1?.v || 0, bilhetes, elenco: elenco.map((e) => ({ t: e.t, h: e.h, uid: e.uid || null })) });
     } catch (e) {
       console.error('partida', e?.stack || e);
+      if (x1?.v) this.fechaAposta(id);
       for (const x of todos) { this.manda(x.uid, { t: 'aviso', x: 'Não deu para abrir a partida. Tente de novo.' }); this.manda(x.uid, { t: 'saiu' }); }
       return false;
     }

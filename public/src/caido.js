@@ -6,7 +6,8 @@ const clamp = THREE.MathUtils.clamp, mix = THREE.MathUtils.lerp;
 const liso = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const giro = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _p = new THREE.Vector3(), _q = new THREE.Vector3();
-export const BOTE = { carga: 0.75, espera: 1.5, v0: 3.4, v1: 8.2, alto: 2.5, forca: 1.95 };
+export const BOTE = { carga: 0.5, espera: 0.9, v0: 5, v1: 13, alto: 2.7, forca: 2.5 };
+export const DESL = { v: 10.8, dur: 1.05, espera: 0.7, min: 4.4 }; // correu e agachou: desliza
 export const FIM = { alcance: 1.95, dur: 2.55, golpe: 1.78, atras: 0.44 };
 
 // planos da câmera na finalização, medidos a partir de quem está caído
@@ -31,11 +32,37 @@ export function impulso(a, segura, dt) {
   a.boteCd = BOTE.espera;
   a.game.audio.jump?.();
   a.game.effects.dust(_p.set(a.pos.x, a.pos.y + 0.05, a.pos.z), 7);
+  a.barriga = 0.55; // cai de barriga e ainda escorrega
+}
+
+// correndo, agachou: escorrega para a frente (ladeira abaixo vai mais longe). Devolve a velocidade, ou 0
+export function desliza(a, dt) {
+  a.deslCd = Math.max(0, (a.deslCd || 0) - dt);
+  const it = a.intent, v = a.vel, sp = Math.hypot(v.x, v.z), g = a.game;
+  let d = a.desl;
+  if (!d) {
+    const novo = it.crouch && !a.jaAgachou;
+    if (a.onGround) a.jaAgachou = it.crouch;
+    if (!novo || !a.isPlayer || a.down || a.deslCd > 0 || !a.onGround || sp < DESL.min || a.healing || a.slowT > 0) return 0;
+    d = a.desl = { t: 0, x: v.x / sp, z: v.z / sp, px: a.pos.x, pz: a.pos.z, v0: Math.max(DESL.v, sp * 1.25), po: 0 };
+    a.emote = null;
+    g.audio.desliza?.(a.pos, true); g.effects.dust(_p.set(a.pos.x, a.pos.y + 0.05, a.pos.z), 9);
+  }
+  const T = g.world.terrain, cai = clamp((T.heightAt(a.pos.x, a.pos.z) - T.heightAt(a.pos.x + d.x, a.pos.z + d.z)) * 1.6, -1, 0.72);
+  // bateu em alguma coisa, levantou ou saiu do chão: acabou
+  const andou = Math.hypot(a.pos.x - d.px, a.pos.z - d.pz); d.px = a.pos.x; d.pz = a.pos.z;
+  d.t += dt * (1 - cai);
+  if (d.t >= DESL.dur || !it.crouch || a.down || !a.onGround || (d.po > 0.1 && andou < (d.v || 0) * dt * 0.25)) { a.desl = null; a.deslCd = DESL.espera; a.jaAgachou = it.crouch; return 0; }
+  d.po += dt;
+  const l = Math.hypot(it.x, it.z);
+  if (l > 0.2) { const k = Math.min(1, dt * 1.6), s = a.invertT > 0 ? -1 : 1; d.x += ((it.x / l) * s - d.x) * k; d.z += ((it.z / l) * s - d.z) * k; const n = Math.hypot(d.x, d.z) || 1; d.x /= n; d.z /= n; }
+  if (Math.random() < dt * 26) g.effects.dust(_p.set(a.pos.x, a.pos.y + 0.04, a.pos.z), 2);
+  return (d.v = mix(d.v0, 4.2, (d.t / DESL.dur) ** 1.7));
 }
 
 // caído: apoiado nos joelhos e nas mãos, engatinha; carregando, encolhe; no bote, estica todo
 export function engatinha(b, a, t, sp) {
-  const w = Math.sin(t * (7 + sp * 1.6)) * Math.min(1, sp), c = a.carga || 0, ar = (a.boteK = (a.boteK || 0) + ((a.onGround ? 0 : 1) - (a.boteK || 0)) * 0.3);
+  const w = Math.sin(t * (7 + sp * 1.6)) * Math.min(1, sp), c = a.carga || 0, ar = (a.boteK = (a.boteK || 0) + ((a.onGround && sp < 3.6 ? 0 : 1) - (a.boteK || 0)) * 0.3);
   b.root.position.y = -0.33 - 0.05 * c + 0.12 * ar;
   b.root.position.z -= 0.14 * c;
   b.root.rotation.x += 0.42 * ar;

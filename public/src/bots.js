@@ -154,7 +154,7 @@ export class BotBrain {
     let best = null, bs = 0;
     const needGun = this.power() === 0;
     for (const c of loot.chests) {
-      if (c.opened || this.ignore.has(c)) continue;
+      if (c.opened || c.roxo != null || this.ignore.has(c)) continue; // o baú roxo é para gente
       const d = Math.hypot(c.x - a.pos.x, c.z - a.pos.z);
       if (d > maxD || Math.abs(c.y - a.pos.y) > 3) continue;
       const s = (needGun ? 45 : 14) / (d + 6);
@@ -211,6 +211,9 @@ export class BotBrain {
       else this.setGoal(mate.pos.x, mate.pos.z, 'revive');
       return;
     }
+    // helicóptero do time esperando no chão: corre e entra
+    const hq = game.duo && !(t && this.visible && td < 12) ? game.helis.l.find((h) => h.fase !== 'cai' && h.baixo && h.dono.team === a.team && h.dono !== a && h.seats.slice(1).includes(null) && Math.hypot(h.pouso.x - a.pos.x, h.pouso.z - a.pos.z) < 42) : null;
+    if (hq) { if (game.helis.perto(a) === hq) { this.voou = false; game.helis.entra(a, hq); this.goal = null; this.state = 'idle'; } else { const q = hq.fase === 'voa' ? hq.ps[0] : hq.pouso; this.setGoal(q.x, q.z, 'ordem'); } return; }
     // alguém do time no volante com banco livre: corre e sobe junto
     const chofer = game.duo && !(t && this.visible && td < 18) ? game.mates(a).find((o) => o.alive && o.human && o.mode === 'drive' && o.seat === 0 && !o.entra?.sai && o.vehicle?.seats.length > 1 && o.vehicle.seats.includes(null) && Math.abs(o.vehicle.speed) < 4 && o.pos.distanceTo(a.pos) < 28) : null;
     if (chofer) {
@@ -257,6 +260,8 @@ export class BotBrain {
       }
       return;
     }
+    const az = !(t && td < 30) && game.azul.chama(a);
+    if (az) { this.setGoal(az.x + ((a.id * 7) % 13) - 6, az.z + ((a.id * 11) % 13) - 6, 'azul'); return; }
     if (t && armed && this.lastSeen) { this.setGoal(this.lastSeen.x, this.lastSeen.z, 'hunt'); return; }
     if ((a.hp < 75 || a.shield < 50) && a.bestHeal() && game.time - a.lastHurt > 3) { if (a.startHeal()) { this.state = 'heal'; return; } }
     if (armed && a.reloadT == null && a.weapon && a.weapon.mag < WEAPONS[a.weapon.type].mag * 0.5) a.startReload();
@@ -285,11 +290,12 @@ export class BotBrain {
 
   // bot no banco do carona: olha em volta, atira e desce quando quem dirige desce
   carona(dt) {
-    const a = this.a, it = a.intent, g = this.game, v = a.vehicle;
+    const a = this.a, it = a.intent, g = this.game, hl = a.mode === 'heli' ? a.heli : null, v = hl || a.vehicle;
     it.x = it.z = 0; it.jump = it.fire = it.sprint = it.aim = it.crouch = it.reload = false;
     if (!v || a.entra) return;
     const d = v.seats[0];
-    if (!d || d.entra?.sai || d.team !== a.team || !d.human) { this.desceT = (this.desceT ?? 0.25 + a.seat * 0.2) - dt; if (this.desceT <= 0) { this.desceT = null; g.vehicles.sair(a); } return; }
+    if (hl) { if (!hl.baixo) this.voou = true; else if (this.voou && hl.mexeu && d?.human) { this.voou = false; g.helis.sai(a); return; } } // pousou: desce junto
+    else if (!d || d.entra?.sai || d.team !== a.team || !d.human) { this.desceT = (this.desceT ?? 0.25 + a.seat * 0.2) - dt; if (this.desceT <= 0) { this.desceT = null; g.vehicles.sair(a); } return; }
     this.desceT = null;
     this.think -= dt;
     if (this.think <= 0) { this.think = rnd(0.2, 0.35); this.perceive(); if (this.target && this.visible) this.chooseWeapon(a.pos.distanceTo(this.target.pos)); }
@@ -303,7 +309,7 @@ export class BotBrain {
       }
       if (w.mag === 0) a.startReload();
     } else {
-      a.yaw += angleDiff(v.yaw + Math.sin(g.time * 0.6 + a.id) * 0.9 + (v.k.bancos[a.seat].x > 0 ? 0.4 : v.k.bancos[a.seat].x < 0 ? -0.4 : 0), a.yaw) * Math.min(1, dt * 2);
+      a.yaw += angleDiff(v.yaw + Math.sin(g.time * 0.6 + a.id) * 0.9 + (hl ? (a.rumo ?? v.yaw) - v.yaw : v.k.bancos[a.seat].x > 0 ? 0.4 : v.k.bancos[a.seat].x < 0 ? -0.4 : 0), a.yaw) * Math.min(1, dt * 2);
       a.pitch *= 0.95;
       if (w && a.reloadT == null && w.mag < WEAPONS[w.type].mag * 0.6) a.startReload();
     }

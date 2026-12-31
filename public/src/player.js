@@ -75,7 +75,16 @@ export class PlayerCtl {
     it.z = cy * m.y + sy * m.x;
     const jump = input.take('jump');
 
-    if (a.mode === 'heli') { it.fire = it.aim = it.sprint = it.crouch = false; a.yaw += angleDiff(this.yaw, a.yaw) * Math.min(1, dt * 5); return; }
+    if (a.mode === 'heli') {
+      if (a.hseat > 0) { // carona no helicóptero: mira, atira e pula quando quiser
+        if (input.take('use')) { it.fire = it.aim = false; game.helis.sai(a); return; }
+        if (a.sobeHeli) { it.fire = it.aim = false; return; }
+        return this.carona(a, it, input, dt, false);
+      }
+      it.fire = it.aim = it.sprint = it.crouch = false; it.jump = jump; it.use = input.take('use');
+      for (const k of ['ability', 'wall', 'reload', 'heal', 'dance', 'next', 'prev']) input.take(k);
+      a.yaw += angleDiff(this.yaw, a.yaw) * Math.min(1, dt * 5); return;
+    }
     if (a.mode === 'fly') {
       it.fire = input.fire; it.aim = it.sprint = it.crouch = false;
       a.yaw += angleDiff(this.yaw, a.yaw) * Math.min(1, dt * 14);
@@ -124,19 +133,23 @@ export class PlayerCtl {
 
     it.jump = jump;
     it.crouch = input.crouch;
-    if (jump && input.crouch) { input.crouch = false; it.crouch = false; it.jump = false; game.hud.syncToggles(); }
+    if (jump && input.crouch) { input.crouch = false; it.crouch = false; if (!a.desl) it.jump = false; else { a.desl = null; a.deslCd = 0.35; } game.hud.syncToggles(); }
+    else if (this.deslizava && !a.desl && input.crouch && (m.x || m.y)) { input.crouch = it.crouch = false; game.hud.syncToggles(); } // acabou o embalo e continua andando: levanta
+    this.deslizava = !!a.desl;
     it.aim = input.aim && !!a.weapon && !a.nada && !a.sobe;
     it.fire = input.fire;
     it.sprint = m.sprint && !it.aim && !it.fire && (m.y > 0.2 || input.touch);
 
     this.mochila(a, it, input);
     if (input.take('use')) {
+      const hv = game.helis.perto(a);
+      if (hv) { game.helis.entra(a, hv); return; }
       const v = !game.fallen(a) && !game.finaliza.alvo(a) && !game.volta.pode(a) && !game.loot.nearest(a.pos) && !game.caixas.perto(a) && game.vehicles.near(a);
       if (v) { game.vehicles.enter(a, v); return; }
       game.interact(a);
     }
-    if (input.take('dance')) { a.emote = a.emote ? null : ['passinho', 'samba', 'dab'][(Math.random() * 3) | 0]; a.emoteTime = 0; }
-    if (a.emote && (m.x || m.y || it.fire || jump)) a.emote = null;
+    if (input.take('dance')) { if (a.emote) a.emote = null; else game.dancas.abre(); }
+    if (a.emote && (m.x || m.y || it.fire || jump || a.healing || a.reloadT != null || a.locked || !a.onGround)) a.emote = null;
 
     // personagem olha para onde a câmera olha
     if (!a.emote) a.yaw += angleDiff(this.yaw, a.yaw) * (1 - Math.exp(-dt * 24));
@@ -150,7 +163,7 @@ export class PlayerCtl {
     const game = this.game;
     it.x = it.z = 0; it.jump = it.sprint = it.crouch = false;
     for (const k of ['ability', 'wall', 'dance']) input.take(k);
-    if ((input.take('troca') || jump) && !a.vehicle.seats[0]) { it.fire = it.aim = false; game.vehicles.assume(a); return; }
+    if ((input.take('troca') || jump) && a.vehicle && !a.vehicle.seats[0]) { it.fire = it.aim = false; game.vehicles.assume(a); return; }
     it.aim = input.aim && !!a.weapon && !a.nada && !a.sobe;
     it.fire = input.fire && !!a.weapon;
     this.mochila(a, it, input);
@@ -305,14 +318,15 @@ export class PlayerCtl {
       const kf = 1 - Math.exp(-dt * 17), ky = 1 - Math.exp(-dt * 12);
       fp.x += (target.pos.x - fp.x) * kf; fp.z += (target.pos.z - fp.z) * kf; fp.y += (target.pos.y - fp.y) * ky;
       _p.copy(this.scoped ? target.pos : fp);
-      if (a.mode === 'heli') { dist = 12; shoulder = 0; height = 2.2; fov += 6; }
+      if (a.mode === 'heli' && !a.carona) { dist = 13; shoulder = 0; height = 3; fov += 6; }
       else if (a.mode === 'launch') { dist = 6; shoulder = 0; height = 1.5; fov += 12; }
       else if (a.mode === 'drive' && a.vehicle?.kind === 'lanca') { dist = 7.4; shoulder = 0; height = 2.4; fov += 5; _p.copy(a.vehicle.pos); }
       else if (a.carona) { // carona: câmera de tiro por cima do ombro
-        const def = a.def, two = a.vehicle?.kind !== 'car';
+        const def = a.def, two = a.vehicle?.kind !== 'car' && a.mode !== 'heli';
         if (a.intent.aim && def?.scope) { this.scoped = true; fov = portrait ? 30 : 17; dist = 0.02; shoulder = 0.02; height = 1.46; }
+        else if (a.intent.aim && a.mode === 'heli') { fov *= 0.72; dist = 0.05; shoulder = 0; height = 1.3; } // da porta, olhando para fora
         else if (a.intent.aim) { fov *= 0.76; dist = 2.5; shoulder = 0.7; height = 1.75; }
-        else { dist = two ? 4 : 4.8; shoulder = 0.75; height = two ? 1.75 : 2.05; }
+        else { dist = a.mode === 'heli' ? 9 : two ? 4 : 4.8; shoulder = a.mode === 'heli' ? 1.6 : 0.75; height = a.mode === 'heli' ? 4.2 : two ? 1.75 : 2.05; }
       } else if (a.mode === 'drive') { const two = a.vehicle?.kind !== 'car'; dist = two ? 4.2 : 6.4; shoulder = 0; height = two ? 1.55 : 1.9; fov += 4 + Math.abs(a.vehicle?.speed || 0) * 0.35; }
       else if (a.mode === 'fly') { dist = 4.6; shoulder = 0.9; height = 1.7; }
       else if (a.mode === 'skydive') { dist = 6.5; shoulder = 0; height = 1.2; fov += 6; }
@@ -389,7 +403,7 @@ export class PlayerCtl {
       if (snap) this.onEnemy = true;
     }
     // o próprio boneco some quando a câmera entra nele
-    a.char.group.visible = a.mode !== 'plane' && a.mode !== 'heli' && !this.scoped && this.dist > 0.75 && !(a.mode === 'dead' && a.deadTime > 2.8);
+    a.char.group.visible = a.mode !== 'plane' && !this.scoped && this.dist > 0.75 && !(a.mode === 'dead' && a.deadTime > 2.8);
   }
 
   // enquadramento de cena: posição e alvo no espaço do personagem; troca de plano é corte seco

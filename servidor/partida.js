@@ -4,7 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { X4, X1, ILHA, temIlha } from '../public/src/regras.js';
 
 // tipo do evento -> posição do índice de quem precisa ser dono dele (null = qualquer um)
-const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, F: 1, S: 1, H: 1, W: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
+const DONO = { s: 1, j: 1, n: 1, p: 1, c: 1, e: 1, x: 1, l: 1, a: 1, X: 1, G: 1, V: 2, D: 1, F: 1, S: 1, H: 1, W: 1, t: 1, w: 1, k: 1, q: 1, u: 1, d: 2, r: 2, o: null, i: null, h: null, m: null, f: 1, g: 1, v: 1, B: 1, Y: null, A: null, b: null, Z: null };
 const FICA = new Set(['o', 't', 'i', 'w', 'k', 'q', 'u', 'e', 'x', 'g', 'v', 'Y', 'Z', 'S', 'W']); // guardados para quem reconectar
 const DONOILHA = new Set(['m', 'Y', 'A', 'b', 'Z']); // só de quem cuida dos bots: meteoros e chefão
 const GRACA = 8000, MUDO = 2600, MUDO_LONGO = 15000, CHEGAR = 14000;
@@ -40,7 +40,7 @@ export class Partida extends DurableObject {
     const fim = () => { if (c.ws === ws) { c.ws = null; c.caiu = Date.now(); } };
     ws.addEventListener('close', fim); ws.addEventListener('error', fim);
     const visto = Number(url.searchParams.get('v')) || 0;
-    this.manda(c, { t: this.relogio(), o: m.donos, n: this.outros(eu), q: m.seq, ...(m.placar ? { pl: m.placar } : {}), ...(m.fim ? { f: m.fim } : {}) });
+    this.manda(c, { t: this.relogio(), o: m.donos, n: this.outros(eu), q: m.seq, ...(m.placar ? { pl: m.placar } : {}), ...(m.fim ? { f: m.fim, ...(m.nulo ? { nulo: 1 } : {}) } : {}) });
     const perdeu = m.log.filter((x) => x.q > visto && x.de !== eu).map((x) => x.e);
     for (let i = 0; i < perdeu.length; i += 80) this.manda(c, { e: perdeu.slice(i, i + 80) });
     if (velho) this.conta();
@@ -91,7 +91,7 @@ export class Partida extends DurableObject {
       const ilha = Math.min(...m.donos.filter((x) => x >= 0));
       if (DONOILHA.has(k) && eu !== ilha) continue;
       if (k === 'B') { if (ilha !== eu) so.set(ilha, [...(so.get(ilha) || []), ev]); continue; } // tiro no chefão: só para quem pensa por ele
-      if (k === 'd' || k === 'r') { // só interessa ao dono de quem recebe
+      if (k === 'd' || k === 'r' || k === 'V') { // só interessa ao dono de quem recebe
         const para = idx(ev[1]) ? m.donos[ev[1]] : -1;
         if (para >= 0 && para !== eu) so.set(para, [...(so.get(para) || []), ev]);
         continue;
@@ -165,9 +165,15 @@ export class Partida extends DurableObject {
     const m = this.m;
     clearTimeout(m.rd.t);
     m.fim = [...m.placar];
-    this.todos({ f: m.fim });
+    this.todos({ f: m.fim, ...(m.nulo ? { nulo: 1 } : {}) });
+    if (m.v) this.pagaX1(m);
     // amistoso não paga nada; os dois já ficam livres para a revanche
     m.elenco.forEach((e) => this.hub().livre(e.uid, m.id).catch(() => {}));
+  }
+  // valendo R.P.: quem venceu leva; empate ou partida anulada devolve
+  async pagaX1(m) {
+    const [a, b] = m.fim, t = m.nulo || a === b ? -1 : a > b ? 0 : 1, uid = t < 0 ? null : m.elenco.find((e) => e.t === t)?.uid || null;
+    for (let k = 0; k < 4; k++) try { await this.hub().fimX1(m.id, uid); return; } catch (e) { console.error('fimX1', e?.stack || e); await new Promise((ok) => setTimeout(ok, 500 * (k + 1))); }
   }
   // relógio do 4x4: 3 minutos e, no empate, morte súbita
   tempo() {
@@ -203,7 +209,7 @@ export class Partida extends DurableObject {
     try { c?.ws?.close(1000); } catch { /* já fechou */ }
     if (m.donos[i] !== i) return;
     if (m.rd) { // X1: quem sai entrega a vitória
-      if (!m.fim) { const o = 1 - m.elenco[i].t; m.placar[o] = Math.max(m.placar[o], X1.vence); this.acabaX1(); }
+      if (!m.fim) { const o = 1 - m.elenco[i].t; m.nulo = !veio || (m.rd.n === 1 && this.relogio() < m.rd.ini); m.placar[o] = Math.max(m.placar[o], X1.vence); this.acabaX1(); } // nem começou: ninguém perde R.P.
       this.hub().livre(m.elenco[i].uid, m.id).catch(() => {});
       return this.herda(i);
     }

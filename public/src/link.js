@@ -60,7 +60,7 @@ export class ServidorLink {
       this.onOwners?.(m.o);
     }
     if (m.pl) this.onPlacar?.(m.pl);
-    if (m.f) this.onFim?.(m.f);
+    if (m.f) { this.nulo = !!m.nulo; this.onFim?.(m.f); }
     if (m.r) { this.resultado = m.r; this.onResultado?.(m.r); }
     if (m.e) { if (this.onEvents) this.onEvents(m.e); else this.pend.push(...m.e); }
   }

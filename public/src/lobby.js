@@ -15,7 +15,7 @@ import { SKINS_ARMA } from './passe.js';
 import { PREVIA } from './temporada.js';
 import { weaponMeta, weaponMesh } from './weapons.js';
 import { Telas, emblema } from './telas.js';
-import { ranqueDe, nivelDe, RANQUES, TIMES, timeOk } from './regras.js';
+import { valorX1, ranqueDe, nivelDe, RANQUES, TIMES, timeOk } from './regras.js';
 
 const $ = (id) => document.getElementById(id);
 const EMOTES = ['aceno', 'passinho', 'pose', 'samba', 'dab', 'vitoria'];
@@ -93,8 +93,8 @@ const MODOS = {
 };
 
 export class Lobby {
-  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, icons, onPlay, onChange, arquivo, abreReplay }) {
-    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, icons, onPlay, onChange, arquivo, abreReplay });
+  constructor({ scene, camera, lights, world, models, decals, audio, settings, conta, portraits, icons, onPlay, onChange, arquivo, abreReplay, envia, abreFita }) {
+    Object.assign(this, { scene, camera, lights, world, models, decals, audio, settings, portraits, icons, onPlay, onChange, arquivo, abreReplay, envia, abreFita });
     this.spot = new THREE.Vector3(-15, 0, 25.5);
     this.spot.y = world.colliders.supportY(this.spot.x, this.spot.z, 0.2, 60, 0.5, world.terrain.heightAt(this.spot.x, this.spot.z));
     this.t = 0;
@@ -209,8 +209,11 @@ export class Lobby {
   // ---------- X1 amistoso ----------
   x1Solo() { this.telas.abre(null); this.ultimoX1 = null; this.onPlay(this.conta.soloX1(this.settings.x1, this.settings.difficulty)); }
   desafia(a) {
+    const v = valorX1(a.v ?? this.settings.x1.v);
+    if (v > this.conta.perfil.rp) return this.recado(`Você só tem ${this.conta.perfil.rp.toLocaleString('pt-BR')} R.P.`);
+    a = { ...a, v };
     this.ultimoX1 = a; this.esperaX1 = a;
-    this.conta.desafia(a.id, this.settings.x1);
+    this.conta.desafia(a.id, { ...this.settings.x1, v });
     clearTimeout(this.x1T); this.x1T = setTimeout(() => { if (this.esperaX1) { this.fimEspera(); this.recado(`${a.n} não respondeu`); } }, 60000);
     this.telas.refaz('x1');
   }
@@ -218,10 +221,11 @@ export class Lobby {
   revanche() { if (!this.ultimoX1) return this.x1Solo(); this.settings.modo = 'x1'; this.telas.abre('x1'); this.desafia(this.ultimoX1); }
   chamadoX1(c) {
     const e = $('convite'), [sim, nao] = e.querySelectorAll('button'), fim = () => e.classList.add('hidden');
-    e.querySelector('span').textContent = `${c.n} te chamou pro X1 · ${ARENAS[c.arena]?.nome || 'Arena'}${c.hab ? '' : ' · sem habilidades'}`;
-    sim.textContent = 'Aceitar'; nao.textContent = 'Recusar';
+    const n = (x) => x.toLocaleString('pt-BR'), rp = this.conta.perfil.rp, falta = c.v > rp;
+    e.querySelector('span').textContent = `${c.n} te chamou pro X1${c.v ? ` valendo ${n(c.v)} R.P. de cada` : ''} · ${ARENAS[c.arena]?.nome || 'Arena'}${c.hab ? '' : ' · sem habilidades'}${falta ? ` · você só tem ${n(rp)} R.P.` : ''}`;
+    sim.textContent = c.v ? `Aceitar (${n(c.v)})` : 'Aceitar'; sim.disabled = falta; nao.textContent = 'Recusar';
     e.classList.remove('hidden');
-    sim.onclick = () => { fim(); this.ultimoX1 = { id: c.id, n: c.n }; this.conta.aceitaX1(c); };
+    sim.onclick = () => { fim(); if (c.v > this.conta.perfil.rp) return this.recado('Você não tem R.P. para esse valor'); this.ultimoX1 = { id: c.id, n: c.n, v: c.v }; this.conta.aceitaX1(c); };
     nao.onclick = () => { fim(); this.conta.recusaX1(c); };
     clearTimeout(this.conviteT); this.conviteT = setTimeout(fim, 60000);
     if (this.active) this.audio.warn(); 

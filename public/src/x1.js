@@ -1,10 +1,11 @@
-// X1 amistoso: dois jogadores, arena e armas escolhidas, quem fizer 5 rounds primeiro vence (no máximo 10).
+// X1: dois jogadores, arena e armas escolhidas, quem fizer 5 rounds primeiro vence (no máximo 10).
 import { WEAPONS } from './config.js';
 import { X1, sorteio, armasX1 } from './regras.js';
 import { ARENAS, Quatro } from './x4.js';
 import { vive } from './volta.js';
 
 const $ = (id) => document.getElementById(id);
+const num = (n) => n.toLocaleString('pt-BR');
 const VAZIO = { light: 150, medium: 150, shell: 30, heavy: 20 };
 
 export class UmX1 extends Quatro {
@@ -12,6 +13,7 @@ export class UmX1 extends Quatro {
     super(game);
     this.l = { ...(ARENAS[cfg.x1?.arena] || ARENAS[0]), r: 27 };
     this.hab = cfg.x1?.hab !== 0;
+    this.v = cfg.link || cfg.replay ? cfg.x1?.v || 0 : 0; // valendo quanto R.P. de cada um
     this.n = 1; this.ini = X1.ini; this.visto = 1;
     this.vale = false; this.prox = null; this.caiu = null;
   }
@@ -42,7 +44,7 @@ export class UmX1 extends Quatro {
     this.lugares();
     document.body.classList.add('x4', 'x1');
     document.body.classList.toggle('semhab', !this.hab);
-    g.hud.banner('X1 · ' + this.l.nome.toUpperCase(), `Você contra ${this.rival.name}: quem fizer ${X1.vence} rounds vence`, '#ffd23f', 3.6);
+    g.hud.banner('X1 · ' + this.l.nome.toUpperCase(), this.v ? `Valendo ${num(this.v * 2)} R.P.! Quem fizer ${X1.vence} rounds leva tudo` : `Você contra ${this.rival.name}: quem fizer ${X1.vence} rounds vence`, '#ffd23f', 3.6);
     this.painel(true);
   }
   morreu() { this.caiu ??= this.game.agora(); }
@@ -64,6 +66,7 @@ export class UmX1 extends Quatro {
     this.n = this.prox.n; this.ini = this.prox.ini; this.prox = null; this.valendo = false; this.conta = null; this.caiu = null;
     for (const c of [...P.cines]) P.endCine(c, false);
     for (const w of P.walls) w.t = 1e3;
+    g.helis.limpa();
     for (const a of g.actors) { g.gatos.some(a); vive(g, a); }
     this.lugares();
     g.count();
@@ -116,7 +119,7 @@ export class UmX1 extends Quatro {
     this.k = k;
     e.children[0].firstChild.textContent = 'VOCÊ'; e.children[2].firstChild.textContent = this.rival.name.slice(0, 11).toUpperCase();
     e.children[0].lastChild.textContent = this.placar[eu]; e.children[2].lastChild.textContent = this.placar[1 - eu];
-    e.children[1].textContent = 'R' + this.visto;
+    e.children[1].textContent = 'R' + this.visto; e.classList.toggle('vale', !!this.v); e.dataset.v = this.v ? `${num(this.v * 2)} R.P.` : '';
     e.classList.remove('fim');
   }
   // antes de cada round dá para trocar de arma
@@ -145,6 +148,6 @@ export class UmX1 extends Quatro {
     super.dispose();
     document.body.classList.remove('x1', 'semhab');
     $('x1armas').classList.add('hidden');
-    const e = $('placar'); e.children[0].firstChild.textContent = 'SEU TIME'; e.children[2].firstChild.textContent = 'RIVAIS';
+    const e = $('placar'); e.children[0].firstChild.textContent = 'SEU TIME'; e.children[2].firstChild.textContent = 'RIVAIS'; e.classList.remove('vale');
   }
 }

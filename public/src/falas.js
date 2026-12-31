@@ -33,7 +33,7 @@ export class Falas {
   }
   teclas() { addEventListener('keydown', (e) => { const n = /^Digit([1-8])$/.exec(e.code); if (n && this.aberto && this.game.running) { e.stopImmediatePropagation(); this.fala(n[1] - 1); } }, true); return this; }
   get aberto() { return !$('falas').classList.contains('hidden'); }
-  abre(v = !this.aberto) { $('falas').classList.toggle('hidden', !v || !this.game.duo || this.game.over); }
+  abre(v = !this.aberto) { if (v) this.game.dancas?.abre(false); $('falas').classList.toggle('hidden', !v || !this.game.duo || this.game.over); }
 
   comeca() { this.limpa(); this.abre(false); document.body.classList.toggle('emtime', this.game.duo); }
   limpa() { for (const m of this.marcas) m.e.remove(); this.marcas.length = 0; this.balao.clear(); }

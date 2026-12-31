@@ -80,6 +80,18 @@ export class GameAudio {
     }
     if (bravo) this.burst(out, { t: 0.45, dur: 0.35, type: 'highpass', f0: 3400, f1: 2400, vol: 0.35 });
   }
+  // um meio tempo da batida das danças
+  batida(pos, own, r, i) {
+    const out = this.fx(pos, own, own ? 0.2 : 0.26, 28); if (!out || !r) return;
+    const k = i % 8, volta = Math.floor(i / 8) % 2;
+    if (r.b[k]) this.tone(out, { dur: 0.16, f0: 130, f1: 44, vol: 1.1 });
+    if (r.c[k]) this.burst(out, { dur: 0.09, type: 'bandpass', f0: 1700, f1: 1100, q: 0.9, vol: 0.7 });
+    if (r.h[k]) this.burst(out, { dur: 0.03, type: 'highpass', f0: 7000, f1: 6000, vol: 0.3 });
+    if (r.n[k]) this.tone(out, { dur: 0.17, f0: r.n[k] * (volta ? 1.122 : 1), f1: r.n[k] * (volta ? 1.122 : 1), type: r.w, vol: r.w === 'sine' || r.w === 'triangle' ? 0.5 : 0.16, attack: 0.006 });
+  }
+  desliza(pos, own) { const out = this.fx(pos, own, 0.3, 30); if (!out) return; this.burst(out, { dur: 0.75, type: 'bandpass', f0: 1500, f1: 380, q: 0.6, vol: 0.8, attack: 0.03 }); this.burst(out, { dur: 0.3, f0: 300, f1: 90, vol: 0.6 }); }
+  // pás do helicóptero: um "tchop" por volta
+  helice(pos, own) { const out = this.fx(pos, own, own ? 0.13 : 0.3, 75); if (!out) return; this.burst(out, { dur: 0.085, type: 'bandpass', f0: 260, f1: 90, q: 0.8, vol: 1.2, attack: 0.012 }); this.tone(out, { dur: 0.07, f0: 78, f1: 52, type: 'triangle', vol: 0.5, attack: 0.01 }); }
   mola(pos, own) { const out = this.fx(pos, own, 0.3, 34); if (!out) return; this.tone(out, { dur: 0.3, f0: 150, f1: 520, type: 'triangle', vol: 0.8, attack: 0.01 }); this.tone(out, { t: 0.04, dur: 0.22, f0: 300, f1: 900, type: 'sine', vol: 0.3 }); }
   mergulho(pos, own, k = 1) {
     const out = this.fx(pos, own, 0.2 + 0.16 * k, 50); if (!out) return;

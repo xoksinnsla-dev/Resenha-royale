@@ -1,4 +1,5 @@
 // Animações procedurais: andar, correr, pular, agachar, empunhar armas (IK), recuo, recarga, morte, paraquedas e dancinhas.
+import { PASSOS } from './danca.js';
 import * as THREE from 'three';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -137,7 +138,8 @@ export class Animator {
     const feetYaw = (s.feet || 0) * (1 - this.move) * (1 - this.air);
     const hipYaw = this.hipYaw + feetYaw;
 
-    const m = this.move * (1 - this.air), r = this.run, cr = this.crouch;
+    const sl = (this.slide = damp(this.slide || 0, s.slide ? 1 : 0, s.slide ? 16 : 9, dt));
+    const m = this.move * (1 - this.air) * (1 - sl), r = this.run, cr = this.crouch * (1 - sl);
     // passada proporcional à velocidade: o pé que está no chão não escorrega
     this.stride = clamp(0.62 + speed * 0.22, 0.8, 2.15) * lerp(1, 0.82, cr);
     const travel = lerp(0.48, 0.58, r) * lerp(1, 0.85, cr);
@@ -153,6 +155,7 @@ export class Animator {
     this.gl = damp(this.gl, gl, 14, dt); this.gr = damp(this.gr, gr, 14, dt);
     b.hips.position.y += -0.012 - 0.05 * r * m - 0.02 * m + cyc * m * lerp(0.013, -0.036, r) - 0.2 * cr - 0.13 * this.land + br * 0.5
       - 0.02 * this.turn + clamp(Math.min(this.gl, this.gr), -0.2, 0.02) * (1 - this.air) - 0.03 * this.armed * (1 - m) * (1 - cr);
+    if (sl > 0.01) { b.hips.position.y -= 0.42 * sl; b.hips.position.z -= 0.12 * sl; }
     b.hips.position.z += -0.03 * cr;
     b.hips.position.x += Math.cos(2 * Math.PI * (uL - duty / 2)) * 0.02 * m * (1 - r * 0.6);
     b.hips.rotation.set(0.07 * r * m, hipYaw - legL * lerp(0.13, 0.2, r) * m, -Math.cos(2 * Math.PI * (uL - duty / 2)) * 0.05 * m * (1 - r * 0.5));
@@ -195,8 +198,15 @@ export class Animator {
       }
     }
 
+    if (sl > 0.01) { // deslizando: uma perna esticada na frente, a outra dobrada por baixo
+      const L = (n, x, y, z) => { const R = b[n].rotation; R.set(lerp(R.x, x, sl), lerp(R.y, y, sl), lerp(R.z, z, sl)); }, tr = Math.sin(this.t * 34) * 0.02;
+      L('thighL', -1.42 + tr, 0, 0.1); L('shinL', 0.12, 0, 0); L('footL', -0.25, 0, 0);
+      L('thighR', -1.62, 0.25, -0.5); L('shinR', 2.05, 0, 0); L('footR', 0.5, 0, 0);
+      b.hips.rotation.x = lerp(b.hips.rotation.x, 0, sl);
+    }
+
     // tronco: contragira em relação ao quadril e absorve o impacto
-    const lean = 0.04 * m + 0.2 * r * m + 0.38 * cr + 0.2 * this.land - 0.1 * this.air * clamp((s.vy || 0) / 6, -1, 1);
+    const lean = 0.04 * m + 0.2 * r * m + 0.38 * cr - 0.42 * sl + 0.2 * this.land - 0.1 * this.air * clamp((s.vy || 0) / 6, -1, 1);
     const armedK = this.armed;
     const hold = s.weapon ? (this.one ? ONE : HOLDS)[s.weapon.hold] : null;
     const twist = hold ? hold.twist : 0;
@@ -415,7 +425,8 @@ export class Animator {
       b['fore' + S].quaternion.setFromUnitVectors(V(side, 0, 0), d);
     };
     const beat = t * Math.PI * 2 * 2.1;
-    if (name === 'samba') {
+    if (PASSOS[name]) PASSOS[name](b, t, { set, aim, bend, beat });
+    else if (name === 'samba') {
       const s1 = Math.sin(beat), s2 = Math.sin(beat * 0.5);
       b.hips.position.y += -0.05 - Math.abs(s1) * 0.035;
       b.hips.position.x += s2 * 0.05;

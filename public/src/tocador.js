@@ -6,15 +6,15 @@ const rel = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStar
 const VEL = [0.5, 1, 2, 4];
 
 export class Tocador {
-  constructor({ game, input, camera, audio, sai }) {
-    Object.assign(this, { game, input, camera, audio, sai, vel: 1, para: false });
+  constructor({ game, input, camera, audio, sai, envia }) {
+    Object.assign(this, { game, input, camera, audio, sai, envia, vel: 1, para: false });
     const t = (id, fn) => game.toque($(id), () => { audio.ui(); fn(); });
     t('repPlay', () => { if (this.net.t >= this.rec.fim - 0.05) this.vai(this.rec.ini); this.para = !this.para; });
     t('repMenos', () => this.vai(this.net.t - 10)); t('repMais', () => this.vai(this.net.t + 10));
     t('repVel', () => { this.vel = VEL[(VEL.indexOf(this.vel) + 1) % VEL.length]; });
     t('repAnt', () => game.ctl.troca(-1)); t('repProx', () => game.ctl.troca(1));
     t('repCam', () => { const c = game.ctl; c.livre = !c.livre; if (c.livre) c.pos.copy(camera.position); else c.oy = c.op = 0; });
-    t('repSai', () => sai()); t('repJog', () => this.jogada());
+    t('repSai', () => sai()); t('repEnvia', () => { this.para = true; this.envia(this.rec, this.net.t - this.rec.ini); }); t('repJog', () => this.jogada());
     // linha do tempo: arrasta e solta onde quiser
     const l = $('repLinha');
     const onde = (e) => { const p = input.point(e); let esq = 0; for (let n = l; n && n.id !== 'app'; n = n.offsetParent) esq += n.offsetLeft; return Math.max(0, Math.min(1, (p.x - esq) / l.offsetWidth)); };

@@ -1,5 +1,6 @@
 // Liga a partida à rede: manda o que é deste aparelho e mostra, sem tranco, o que vem dos outros.
 // Cada pessoa manda no próprio personagem; os bots são de um aparelho só (o "dono"), escolhido pelo servidor.
+import { HELI } from './heli.js';
 import * as THREE from 'three';
 import { WEAPONS, ITEMS, AMMO, BRANCAS, RARITY } from './config.js';
 import { golpeia } from './brancas.js';
@@ -11,7 +12,7 @@ import { COMIDAS } from './comer.js';
 export const TYPES = Object.keys(WEAPONS);
 const WEAPONS_NOME = new Set(Object.values(WEAPONS).map((w) => w.name));
 const MODES = ['ground', 'plane', 'skydive', 'parachute', 'drive', 'fly', 'heli', 'launch'];
-const EMOTES = [null, 'passinho', 'samba', 'dab', 'vitoria', 'aceno', 'pose'];
+const EMOTES = [null, 'passinho', 'samba', 'dab', 'vitoria', 'aceno', 'pose', 'robo', 'frevo', 'onda', 'giro', 'polichinelo', 'jamal'];
 export const TAM = 19;
 const TICK = 1 / 15;
 const ANTES = 200; // o relógio da partida é negativo na ilha de espera: soma para caber no pacote
@@ -36,8 +37,8 @@ export function empacota(d, o, a) {
   d.setUint8(o + 13, (w ? (tw % 5) + 1 | w.rarity << 3 : 0) | (a.reloadT != null ? 32 : 0) | (a.healing ? 64 : 0) | (a.reviving ? 128 : 0));
   d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
   d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
-  d.setUint8(o + 16, Math.max(0, EMOTES.indexOf(a.emote)) | (tw > 4 ? 128 : 0));
-  d.setUint16(o + 17, (a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0) | (a.nada ? 0x4000 : 0) | (a.sobe ? 0x8000 : 0), true); // veículo, banco, nadando, escalando
+  d.setUint8(o + 16, (a.mode === 'heli' && a.heli && !a.hseat ? Math.ceil((a.heli.hp / HELI.vida) * 100) : Math.max(0, EMOTES.indexOf(a.emote))) | (tw > 4 ? 128 : 0)); // pilotando: vida da lataria no lugar da dança
+  d.setUint16(o + 17, (a.mode === 'heli' && a.heli ? (a.heli.dono.id + 1) | (a.hseat << 12) : a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0) | (a.nada ? 0x4000 : 0) | (a.sobe ? 0x8000 : 0), true); // veículo, banco, nadando, escalando
 }
 export function abrePacote(d, o, t) {
   const f = d.getUint8(o + 12), e = d.getUint8(o + 16), w = d.getUint8(o + 13) | (e & 128 ? 256 : 0), vb = d.getUint16(o + 17, true);
@@ -219,7 +220,8 @@ export class Sync {
     a.crouching = !!(c.f & 8); it.aim = !!(c.f & 16); a.onGround = !!(c.f & 32); it.sprint = !!(c.f & 64);
     if (a.down !== down && now - (a.downAt ?? -9) > 1.2) a.setDown(down); // o aviso de queda chega antes da posição
     this.hold(a, c.w, dt);
-    const em = EMOTES[c.em] || null;
+    if (c.mode === 'heli' && !c.lug && a.heli) a.heli.hp = Math.min(a.heli.hp, (c.em / 100) * HELI.vida);
+    const em = c.mode === 'heli' ? null : EMOTES[c.em] || null;
     if (a.emote !== em && !a.cineHold && !this.game.places.has(a.team)) { a.emote = em; a.emoteTime = 0; }
   }
 
@@ -246,6 +248,7 @@ export class Sync {
       // o aviso de entrada ou de troca de banco pode ter chegado antes deste pacote
       if (v && (a.vehicle !== v || (a.seat !== lug && !a.entra && now - v.desde[a.seat] > 1.2))) { const o = v.seats[lug]; if (!o || o.remote) { if (o && o !== a) g.vehicles.exit(o, true); g.vehicles.enter(a, v, true, now, lug, true); } }
     } else if (a.vehicle) g.vehicles.exit(a, true);
+    if (m === 'heli') g.helis.deLonge(a, vid, lug); else if (a.heli && a.mode === 'heli') g.helis.solta(a);
     const old = a.mode;
     if (old === m) return;
     if (old === 'parachute') g.deploy.pack(a);
@@ -303,6 +306,10 @@ export class Sync {
     else if (k === 'h') { const w = g.powers.walls.find((x) => x.id === ev[1]); if (w) g.powers.hitWall(w, ev[2], true); }
     else if (k === 'p') { if (a?.remote) g.powers.replay(a, ev[2]); }
     else if (k === 'n') { if (a?.remote && a.alive) g.powers.number(a, ev[2], _v.set(ev[3], ev[4], ev[5]), new THREE.Vector3(ev[6], ev[7], ev[8])); }
+    else if (k === 'G') { if (a?.remote && ev[2] > 0) g.hud.feed(a.name, `+${Math.min(9999, ev[2] | 0)} R.P.`, 'abriu um baú roxo:', false); }
+    else if (k === 'V') g.helis.tiro(ev[1], ev[2], Number(ev[3]) || 0);
+    else if (k === 'D') g.helis.derrubado(ev[1], ev[2]);
+    else if (k === 'X') { if (a?.remote) { if (ev[2]) g.powers.calaCanto(a, true); else g.powers.soltaCanto(a, true); } }
     else if (k === 'c') { if (a?.remote) g.powers.beginCine(a, A[ev[2]] || null); }
     else if (k === 'e') { const v = g.vehicles.byId.get(ev[2]); if (a?.remote && a.alive && v) { if (ev[4] === 9) { if (a.vehicle === v) g.vehicles.levanta(a); } else g.vehicles.enter(a, v, true, ev[3], ev[4] || 0); } }
     else if (k === 'x') { if (a?.remote) { a.outT = ev[7] ?? this.now(); if (a.vehicle) g.vehicles.exit(a, true); } if (!ev[8]) g.vehicles.leave(ev[2], ev[3], ev[4], ev[5], ev[6]); }

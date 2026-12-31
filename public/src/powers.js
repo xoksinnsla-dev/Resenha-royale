@@ -12,16 +12,18 @@ export const POWERS = {
   oliver: { label: 'HELI', name: 'Helicóptero', cd: 45 },
   enaldinho: { label: '16 28', name: 'Chuva de 16 28', cd: 32 },
   juliano: { label: 'VIRAR', name: 'Controle invertido', cd: 30 },
-  principe: { label: 'CANETA', name: 'Caneta', cd: 45 },
+  principe: { label: 'CANETA', name: 'Caneta', cd: 60 },
   otto: { label: 'CHEF', name: 'Cozinha do chef', cd: 30 },
   elgato: { label: 'CLAUDE', name: 'Armadura do Claude', cd: 45 },
   sapazana: { label: 'MOTO', name: 'Motinha reciclada', cd: 30 },
-  tomate: { label: 'CANTAR', name: 'Cantoria', cd: 60 },
+  tomate: { label: 'CANTAR', name: 'Cantoria', cd: 70 },
   pegueogato: { label: 'GATO', name: 'Pegue o gato', cd: 50 },
   choraxx: { label: 'CHINELO', name: 'Chinelo teleguiado', cd: 16 },
   lia: { label: '7 ONDAS', name: 'Sete Ondas', cd: 32 },
   rojao: { label: 'ROJÃO', name: 'Rojão da Virada', cd: 34 },
 };
+export const TOMATE = { raio: 11, dur: 8, solta: 35, para: 40, teto: 45 }; // alcance, segundos, dano que solta quem está de joelhos, dano que cala o cantor, máximo por golpe
+export const CANETA = { some: 3.5, raio: 18, dano: 25 };
 const WALL = { max: 3, refill: 10, hp: 350, life: 30, width: 3.2, height: 2.2 };
 
 const $ = (id) => document.getElementById(id);
@@ -86,31 +88,6 @@ const snackMat = () => canvasTex('snack', 128, 160, (g, w, h) => {
 });
 
 // ---------------------------------------------------------------- modelos
-export function makeHeli() {
-  const g = new THREE.Group();
-  part(g, ball(1, 16), '#ff3d73', 0, 0, 0).scale.set(1.05, 0.95, 1.6);
-  part(g, ball(0.78, 14), '#9fe3ff', 0, 0.12, 0.92, { emissive: '#1c4a66' }).scale.set(1.1, 0.95, 1);
-  part(g, box(0.32, 0.32, 2.4), '#7a3cff', 0, 0.2, -2.3);
-  part(g, box(0.12, 0.95, 0.55), '#ff3d73', 0, 0.6, -3.35);
-  const rotor = new THREE.Group();
-  rotor.position.y = 1.2;
-  part(rotor, box(6.2, 0.05, 0.26), '#2b2a33');
-  part(rotor, box(0.26, 0.05, 6.2), '#2b2a33');
-  part(g, cyl(0.1, 0.1, 0.35), '#2b2a33', 0, 1.02, 0);
-  g.add(rotor);
-  const tail = new THREE.Group();
-  tail.position.set(0.14, 0.62, -3.45);
-  part(tail, box(0.04, 1.1, 0.14), '#2b2a33');
-  part(tail, box(0.04, 0.14, 1.1), '#2b2a33');
-  g.add(tail);
-  for (const s of [-1, 1]) {
-    part(g, box(0.1, 0.1, 2.3), '#3a3844', s * 0.75, -1.25, 0.1);
-    for (const z of [-0.45, 0.65]) part(g, box(0.07, 0.55, 0.07), '#3a3844', s * 0.66, -0.98, z);
-  }
-  g.userData = { rotor, tail };
-  return g;
-}
-
 function makeBuilder() {
   const g = new THREE.Group();
   for (const s of [-1, 1]) part(g, box(0.07, 0.16, 0.09), '#27406b', s * 0.06, 0.08, 0);
@@ -422,93 +399,8 @@ export class Powers {
     this[a.skin](a, null, x || {});
   }
 
-  // Oliver Árvore: chama o helicóptero e voa por 15 segundos
-  oliver(a) {
-    const heli = this.add(makeHeli());
-    const x = a.pos.x, z = a.pos.z, gy = a.pos.y;
-    a.locked = true;
-    a.intent.fire = a.intent.aim = false;
-    a.vel.set(0, 0, 0);
-    this.game.audio.wind(a.isPlayer ? 0.5 : 0);
-    this.toast(a, 'O helicóptero está chegando!');
-    this.tween(1.6, (t, k) => {
-      const e = 1 - (1 - k) * (1 - k);
-      heli.position.set(x + (1 - e) * 18, gy + 1.5 + (1 - e) * 24, z);
-      heli.rotation.y = a.yaw;
-      this.spin(heli, 0.033);
-    }, () => {
-      a.locked = false;
-      if (!a.alive) { this.root.remove(heli); return; }
-      if (!a.remote) { a.mode = 'heli'; a.pos.y = gy + 4; }
-      a.heliT = 0;
-      this.toast(a, '15 segundos de voo: use o analógico');
-      this.fly(a, heli);
-    });
-    return true;
-  }
-
-  spin(heli, dt) {
-    heli.userData.rotor.rotation.y += dt * 28;
-    heli.userData.tail.rotation.x += dt * 34;
-  }
-
-  fly(a, heli) {
-    const brain = this.game.brains.get(a);
-    let last = 0;
-    this.tween(15, (t) => {
-      const dt = t - last; last = t;
-      if (!a.alive) return;
-      if (a.remote) { heli.position.copy(a.pos); heli.rotation.set(Math.min(0.22, Math.hypot(a.vel.x, a.vel.z) * 0.014), a.yaw, 0); this.spin(heli, dt); return; }
-      let hx = a.intent.x, hz = a.intent.z;
-      if (brain) {
-        const zone = this.game.zone, dx = zone.nx - a.pos.x, dz = zone.nz - a.pos.z, d = Math.hypot(dx, dz) || 1;
-        hx = d > 8 ? dx / d : 0; hz = d > 8 ? dz / d : 0;
-        if (d > 8) a.yaw = Math.atan2(hx, hz);
-      }
-      const l = Math.hypot(hx, hz);
-      if (l > 1) { hx /= l; hz /= l; }
-      const k = Math.min(1, dt * 2.5);
-      a.vel.x += (hx * 15 - a.vel.x) * k;
-      a.vel.z += (hz * 15 - a.vel.z) * k;
-      a.vel.y = 0;
-      a.pos.x += a.vel.x * dt;
-      a.pos.z += a.vel.z * dt;
-      const r = Math.hypot(a.pos.x, a.pos.z);
-      if (r > 270) { a.pos.x *= 270 / r; a.pos.z *= 270 / r; }
-      const want = Math.max(0, this.game.world.terrain.heightAt(a.pos.x, a.pos.z)) + 24;
-      a.pos.y += (want - a.pos.y) * Math.min(1, dt * 1.4);
-      heli.position.set(a.pos.x, a.pos.y, a.pos.z);
-      heli.rotation.y += Math.atan2(Math.sin(a.yaw - heli.rotation.y), Math.cos(a.yaw - heli.rotation.y)) * Math.min(1, dt * 4);
-      heli.rotation.x = Math.min(0.22, Math.hypot(a.vel.x, a.vel.z) * 0.014);
-      this.spin(heli, dt);
-    }, () => this.crash(a, heli));
-  }
-
-  crash(a, heli) {
-    if (a.alive && a.mode === 'heli' && !a.remote) {
-      // pula de paraquedas antes da queda
-      a.mode = 'skydive';
-      a.onGround = false;
-      a.vel.set(a.vel.x * 0.4, -3, a.vel.z * 0.4);
-      a.pos.y -= 1.8;
-      const b = this.game.brains.get(a);
-      if (b) { b.drop = { x: a.pos.x, z: a.pos.z }; b.path = null; b.goal = null; }
-      this.game.deploy.open(a);
-      this.toast(a, 'O helicóptero vai cair! Paraquedas aberto', '#ffb26b');
-    }
-    const y0 = heli.position.y, x0 = heli.position.x, z0 = heli.position.z, floor = this.groundY(x0 + 6, z0, y0);
-    let puff = 0;
-    this.tween(1.8, (t, k) => {
-      heli.position.set(x0 + k * 6, y0 + (floor + 1 - y0) * k * k, z0);
-      heli.rotation.y += 0.22;
-      heli.rotation.z = k * 0.7;
-      this.spin(heli, 0.012);
-      if (t > puff) { puff = t + 0.12; this.game.effects.burst(heli.position, 5, ['#55535c', '#8a8791', '#ffb224'], { speed: 1.5, up: 2, size: 0.28, life: 0.8, g: 1 }); }
-    }, () => {
-      this.game.effects.burst(heli.position, 30, ['#ffb224', '#ff5a36', '#55535c'], { speed: 7, up: 5, size: 0.3, life: 1, g: 9 });
-      this.root.remove(heli);
-    });
-  }
+  // Oliver Árvore: chama o helicóptero; o time pode ir junto (heli.js)
+  oliver(a) { return this.game.helis.chama(a); }
 
   // Yuri22: aposta a própria vida
   yuri22(a, target, x) {
@@ -1042,7 +934,7 @@ export class Powers {
 
   // Tomate Math: canta e os adversários próximos se ajoelham até a música acabar
   tomate(a, target, x) {
-    const list = x ? x.l.map((i) => this.game.actors[i]).filter((o) => o?.alive) : this.opponents(a, 16);
+    const list = x ? x.l.map((i) => this.game.actors[i]).filter((o) => o?.alive) : this.opponents(a, TOMATE.raio);
     this.extra = { l: list.map((o) => o.id) };
     if (!list.length) { this.toast(a, 'Ninguém perto para ouvir', '#ffd1d1'); return false; }
     const me = list.some((o) => o.isPlayer);
@@ -1052,17 +944,39 @@ export class Powers {
     part(mic, ball(0.047, 10), '#c7cbd1', 0, 0.11, 0);
     a.char.bones.handL.add(mic);
     for (const o of list) {
-      o.stunT = 27.6;
+      o.stunT = TOMATE.dur; o.cantado = { dano: 0, a };
       o.vel.set(0, 0, 0);
       o.healing = null; o.reloadT = null; o.emote = null;
       o.intent.x = o.intent.z = 0;
       o.intent.fire = o.intent.aim = o.intent.sprint = o.intent.crouch = o.crouching = false;
       o.pose = kneel;
     }
-    this.songs.push({ a, list, mic, clip, t: 0, note: 0 });
+    this.songs.push({ a, list, mic, clip, t: 0, note: 0, dano: 0 });
     if (me) this.game.hud.banner('DE JOELHOS!', `${a.name} está cantando`, '#ff6b5b', 3);
-    this.toast(a, `${list.length} de joelhos até a música acabar`, '#ff8a7a');
+    this.toast(a, `${list.length} de joelhos por ${TOMATE.dur} segundos`, '#ff8a7a');
     return true;
+  }
+
+  // quem está de joelhos levou tiro e se soltou, ou o cantor apanhou e parou
+  soltaCanto(o, far = false) {
+    if (!o.cantado) return;
+    o.cantado = null; o.stunT = 0;
+    if (o.alive) { o.pose = null; o.char.bones.root.position.y = 0; }
+    for (const s of this.songs) { const i = s.list.indexOf(o); if (i >= 0) s.list.splice(i, 1); }
+    if (!far) this.game.manda('X', o.id, 0);
+    this.toast(o, 'Você se soltou!', '#62f08a');
+  }
+  calaCanto(a, far = false) {
+    const s = this.songs.find((x) => x.a === a);
+    if (!s) return;
+    s.fim = true;
+    if (!far) this.game.manda('X', a.id, 1);
+    this.toast(a, 'Você apanhou e parou de cantar', '#ffd1d1');
+  }
+  apanhou(o, dano) { // chamado por quem faz a conta do dano
+    if (o.cantado && (o.cantado.dano += dano) >= TOMATE.solta) this.soltaCanto(o);
+    const s = this.songs.length && this.songs.find((x) => x.a === o);
+    if (s && !s.fim && (s.dano += dano) >= TOMATE.para) this.calaCanto(o);
   }
 
   updateSongs(dt) {
@@ -1070,10 +984,10 @@ export class Powers {
       const s = this.songs[i], a = s.a;
       s.t += dt;
       s.note -= dt;
-      const end = !a.alive || s.t > 27.6 || this.game.over;
+      const end = !a.alive || a.down || s.fim || s.t > TOMATE.dur || this.game.over;
       for (const o of s.list) {
-        if (end || !o.alive) { o.stunT = 0; if (o.alive) { o.pose = null; o.char.bones.root.position.y = 0; } }
-        else o.stunT = 27.6 - s.t;
+        if (end || !o.alive) { o.stunT = 0; o.cantado = null; if (o.alive) { o.pose = null; o.char.bones.root.position.y = 0; } }
+        else o.stunT = TOMATE.dur - s.t;
       }
       if (end) {
         s.clip.stop();
@@ -1179,9 +1093,9 @@ export class Powers {
       flag.scale.setScalar(0.35 + 0.65 * k);
     }, () => {
       if (!a.alive) return this.endFlag(a);
-      a.invisT = 5;
+      a.invisT = CANETA.some; a.tiro0 = a.lastShot;
       this.fx.add(a);
-      this.toast(a, 'Invisível por 5 segundos!', '#8ff0ff');
+      this.toast(a, 'Invisível! Não atire, senão você aparece', '#8ff0ff');
     });
     a.cineWait = true;
     return true;
@@ -1195,7 +1109,7 @@ export class Powers {
 
   startCine(a) {
     if (a.remote) return; // quem usou é que escolhe o alvo
-    const list = this.opponents(a, 45).sort((p, q) => a.pos.distanceToSquared(p.pos) - a.pos.distanceToSquared(q.pos));
+    const list = this.opponents(a, CANETA.raio).sort((p, q) => a.pos.distanceToSquared(p.pos) - a.pos.distanceToSquared(q.pos));
     const b = list[0], ok = b && a.mode === 'ground' && !a.locked && !a.down && !this.game.over;
     this.game.manda('c', a.id, ok ? b.id : -1);
     this.beginCine(a, ok ? b : null);
@@ -1204,7 +1118,7 @@ export class Powers {
     a.cineWait = false;
     a.invisT = 0;
     if (!b || !b.alive || b.locked || b.mode !== 'ground') {
-      this.toast(a, 'Nenhum adversário por perto para a caneta', '#ffd1d1');
+      this.toast(a, a.lastShot !== a.tiro0 ? 'Você atirou e apareceu' : 'Nenhum adversário por perto para a caneta', '#ffd1d1');
       return this.endFlag(a);
     }
     for (const o of [a, b]) {
@@ -1237,8 +1151,8 @@ export class Powers {
     c.a.vel.set(0, 0, 0);
     this.endFlag(c.a);
     if (hit && c.b.alive && !c.a.remote) {
-      c.b.damage(40, c.a, { weapon: 'Caneta', direct: true, force: true });
-      this.game.onHit(c.a, c.b, { dmg: 40, head: false, point: new THREE.Vector3(c.b.pos.x, c.b.pos.y + 1.4, c.b.pos.z) });
+      c.b.damage(CANETA.dano, c.a, { weapon: 'Caneta', direct: true, force: true });
+      this.game.onHit(c.a, c.b, { dmg: CANETA.dano, head: false, point: new THREE.Vector3(c.b.pos.x, c.b.pos.y + 1.4, c.b.pos.z) });
     }
   }
 
@@ -1620,12 +1534,12 @@ export class Powers {
         enaldinho: seen && d < 30,
         elgato: seen && d < 35 && Math.random() < 0.6,
         sapazana: false,
-        tomate: seen && d < 13 && !a.sang,
+        tomate: seen && d < 9 && !a.sang && Math.random() < 0.6,
         choraxx: seen && d > 5 && d < 45,
         break: a.hp < 65,
         pegueogato: (seen || hurt) && !g.gatos.m.has(a),
         juliano: seen && d < 13,
-        principe: seen && d < 26 && Math.random() < 0.5,
+        principe: seen && d < 15 && Math.random() < 0.35,
         otto: a.hp < 60 || (seen && d < 28),
         lia: (seen && d < 8) || (a.hp < 50 && hurt),
         rojao: seen && d > 7 && d < 42,
@@ -1647,7 +1561,8 @@ export class Powers {
       if (a.invertT > 0) a.invertT -= dt;
       if (a.invisT > 0) {
         a.invisT -= dt;
-        if (a.invisT <= 0 && a.cineWait) this.startCine(a);
+        if (a.cineWait && !a.remote && a.lastShot !== a.tiro0) { g.manda('c', a.id, -1); this.beginCine(a, null); } // atirou: aparece e perde a caneta
+        else if (a.invisT <= 0 && a.cineWait) this.startCine(a);
       }
       if (a.burnT > 0) {
         a.burnT -= dt;

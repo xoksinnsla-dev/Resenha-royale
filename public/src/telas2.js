@@ -3,7 +3,7 @@ import { CACHORROS, LEVA } from './matilha.js';
 import { SKINS_ARMA, NIVEIS, XP_NIVEL, PREMIO_MISSAO, PREMIO_TODAS, nivelPasse, premioNivel, textoMissao, temporadaDe, armasDaLoja } from './passe.js';
 import { FESTA, PREVIA, nomeDa } from './temporada.js';
 import { WEAPONS } from './config.js';
-import { limpaNick, nivelDe, armasX1, X1 } from './regras.js';
+import { VERSAO, limpaNick, nivelDe, armasX1, X1, VALE, valorX1 } from './regras.js';
 import { ARENAS } from './x4.js';
 
 const $ = (id) => document.getElementById(id);
@@ -48,10 +48,11 @@ export function maisTelas(Telas, el, emblema) {
       corpo.replaceChildren(...(l.length ? l.map((m) => el('div', { class: 'repLinhaL' + (m.win ? ' win' : '') },
         el('img', { src: L.portraits[m.s] || '', alt: '' }),
         el('div', {}, el('b', {}, m.titulo), el('span', {}, `${m.kills} ${m.kills === 1 ? 'abate' : 'abates'} · ${m.modo} · ${Math.floor(m.dura / 60)}:${String(m.dura % 60).padStart(2, '0')} · ${quando(m.id)}`)),
-        el('button', { type: 'button', class: 'mini sim', onclick: (e) => { this.som(); e.target.disabled = true; e.target.textContent = 'Abrindo…'; L.abreReplay(m.id); } }, 'Assistir'),
+        el('button', { type: 'button', class: 'mini sim', onclick: (e) => { this.som(); e.target.disabled = true; e.target.textContent = 'Abrindo…'; L.abreReplay(m.id, m); } }, 'Assistir'),
+        el('button', { type: 'button', class: 'mini', onclick: () => { this.som(); L.envia(m); } }, 'Enviar'),
         el('button', { type: 'button', class: 'mini fora', 'aria-label': 'Apagar replay', onclick: async () => { this.som(); await L.arquivo.apaga(m.id); this.replays(); } }, '×')))
         : [el('p', { class: 'vazio' }, 'Jogue uma partida: ela aparece aqui para você rever inteira, com câmera livre.')]),
-        el('p', { class: 'nota' }, 'As 6 últimas partidas ficam guardadas neste aparelho.'));
+        el('p', { class: 'nota' }, 'As 6 últimas partidas ficam guardadas neste aparelho. Em Enviar você manda no WhatsApp, no Discord ou no clã.'));
     },
     abas(atual, lista) { return abas(this, atual, lista); },
 
@@ -88,13 +89,18 @@ export function maisTelas(Telas, el, emblema) {
       const mapas = el('div', { id: 'mapas', role: 'radiogroup', 'aria-label': 'Mapa' }, ...ARENAS.map((a, i) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(i === s.arena), onclick: muda(() => { s.arena = i; }) }, el('img', { src: `./assets/arenas/${i}.webp`, alt: '' }), el('span', {}, a.nome))));
       const arm = el('div', { id: 'pegaArmas' }, ...['pistol', 'smg', 'rifle', 'shotgun', 'sniper'].map((t) => el('button', { type: 'button', 'aria-pressed': String(armas.includes(t)), onclick: () => { this.som(); if (!armas.includes(t) && armas.length >= X1.armas) return l.recado(`São ${X1.armas} armas: tire uma para trocar`); if (armas.includes(t) && armas.length < 2) return l.recado('Leve pelo menos uma arma'); s.armas = armas.includes(t) ? armas.filter((x) => x !== t) : [...armas, t]; l.onChange(); this.refaz('x1'); } }, el('img', { src: l.icons[t] || '', alt: '' }), el('span', {}, WEAPONS[t].name))));
       const hab = el('div', { class: 'seg', 'aria-label': 'Habilidades' }, ...[[1, 'Com habilidades'], [0, 'Sem habilidades']].map(([v, t]) => el('button', { type: 'button', 'aria-pressed': String((s.hab === 0 ? 0 : 1) === v), onclick: muda(() => { s.hab = v; }) }, t)));
-      const livres = c.amigos.filter((a) => a.on), linha = (a) => this.amigosLinha(a, a.jogando ? null : el('button', { type: 'button', class: 'mini sim', disabled: !!esp, onclick: () => { this.som(); l.desafia({ id: a.id, n: a.n }); } }, 'Desafiar'));
+      // valendo R.P.: os dois põem o mesmo tanto, quem vence leva tudo
+      const rp = c.perfil.rp, v = s.v = c.online ? valorX1(s.v) : 0, outro = v && !VALE.opcoes.includes(v);
+      const campo = el('input', { type: 'text', inputmode: 'numeric', maxlength: 5, id: 'x1Outro', placeholder: `até ${num(Math.min(VALE.max, rp))}`, value: outro ? String(v) : '', 'aria-label': 'Outro valor em R.P.', onchange: (e) => { const q = valorX1(e.target.value.replace(/\D/g, '')); if (q > rp) l.recado(`Você só tem ${num(rp)} R.P.`); else s.v = q; l.onChange(); this.refaz('x1'); } });
+      const vale = el('div', { id: 'x1Vale', role: 'radiogroup', 'aria-label': 'Valendo' }, ...VALE.opcoes.map((q) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === q), disabled: q > rp || !c.online || !!esp, onclick: muda(() => { s.v = q; }) }, q ? num(q) : 'Amistoso')), campo);
+      campo.disabled = !c.online || !!esp || rp < VALE.min;
+      const livres = c.amigos.filter((a) => a.on), linha = (a) => this.amigosLinha(a, a.jogando ? null : el('button', { type: 'button', class: 'mini sim', disabled: !!esp || v > rp, onclick: () => { this.som(); l.desafia({ id: a.id, n: a.n }); } }, v ? `Desafiar · ${num(v)}` : 'Desafiar'));
       const quem = esp ? el('div', { class: 'convida' }, el('span', {}, `Esperando ${esp.n} aceitar…`), el('button', { type: 'button', class: 'mini nao', onclick: () => { this.som(); l.fimEspera(true); } }, 'Cancelar'))
         : !c.online ? el('p', { class: 'nota' }, 'Para chamar um amigo, abra o jogo online.') : livres.length ? el('div', { class: 'lista' }, ...livres.map(linha))
           : el('div', { class: 'convida' }, el('span', {}, 'Nenhum amigo online agora'), el('button', { type: 'button', class: 'mini sim', onclick: () => { this.som(); this.abre('amigos'); } }, 'Ver amigos'));
-      this.poe(el('h4', {}, 'Mapa'), mapas, el('h4', {}, `Suas armas (${armas.length} de ${X1.armas})`), arm, hab, el('h4', {}, 'Quem você vai desafiar'), quem,
+      this.poe(el('h4', {}, 'Mapa'), mapas, el('h4', {}, `Suas armas (${armas.length} de ${X1.armas})`), arm, hab, el('h4', {}, v ? `Valendo ${num(v * 2)} R.P. para quem vencer` : 'Valendo R.P.'), vale, el('p', { class: 'nota' }, v ? `Cada um põe ${num(v)} R.P. quando os dois aceitarem. Quem sair no meio perde; empate devolve. Você tem ${num(rp)} R.P.` : `Escolha quanto cada um põe, ou jogue amistoso. Você tem ${num(rp)} R.P.`), el('h4', {}, 'Quem você vai desafiar'), quem,
         el('div', { class: 'convida' }, el('span', {}, 'Sem ninguém agora? Treine contra um bot'), el('button', { type: 'button', class: 'mini', disabled: !!esp, onclick: () => { this.som(); l.x1Solo(); } }, 'X1 com bot')),
-        el('p', { class: 'nota' }, `Até ${X1.max} rounds: quem fizer ${X1.vence} primeiro vence. Seu amigo escolhe as armas dele, e entre os rounds os dois podem trocar. É amistoso: não dá nem tira R.P.`));
+        el('p', { class: 'nota' }, `Até ${X1.max} rounds: quem fizer ${X1.vence} primeiro vence. Seu amigo escolhe as armas dele, e entre os rounds os dois podem trocar. Contra bot é sempre amistoso.`));
     },
 
     // ---------- cachorros ----------
@@ -259,6 +265,9 @@ export function maisTelas(Telas, el, emblema) {
       this.poe(topo, el('div', { class: 'claTopo' }, brasao(k.s, k.c, 'bras g'), el('div', {}, el('b', {}, `${k.nome} [${k.sigla}]`), el('small', {}, `#${k.pos} no Top de clãs · ${num(k.pontos)} pontos · ${k.membros.length}/30`)), certeza('Sair do clã', { a: 'sai' }, 'Você saiu do clã')),
         ...(k.lider ? [el('div', { class: 'admBts' }, bt(k.aberto ? 'Entrada livre' : 'Só com pedido', k.aberto ? 'sim' : '', faz({ a: 'edita', aberto: !k.aberto, s: k.s, c: k.c }, k.aberto ? 'Agora só entra quem você aceitar' : 'Agora qualquer um pode entrar')), bt('Trocar símbolo', '', faz({ a: 'edita', aberto: k.aberto, s: k.s + 1, c: k.c })), bt('Trocar cor', '', faz({ a: 'edita', aberto: k.aberto, s: k.s, c: k.c + 1 })))] : []),
         ...(k.pedidos.length ? [el('h4', {}, 'Querem entrar'), el('div', { class: 'lista' }, ...k.pedidos.map((x) => this.amigosLinha({ ...x, on: true }, bt('Aceitar', 'sim', faz({ a: 'aceita', j: x.id })), bt('Recusar', 'nao', faz({ a: 'recusa', j: x.id }))))) ] : []),
+        el('h4', {}, 'Replays do clã'), ...(k.fitas?.length ? k.fitas.map((x) => el('div', { class: 'repLinhaL' + (x.win ? ' win' : '') }, el('img', { src: this.l.portraits[x.s] || '', alt: '' }),
+          el('div', {}, el('b', {}, `${x.n}: ${x.titulo}`), el('span', {}, `${x.kills} ${x.kills === 1 ? 'abate' : 'abates'} · ${x.modo}`)),
+          el('button', { type: 'button', class: 'mini sim', disabled: x.v !== VERSAO, onclick: () => { this.som(); this.l.abreFita(x.r); } }, x.v === VERSAO ? 'Assistir' : 'Antigo'))) : [el('p', { class: 'nota' }, 'Mande um replay seu para cá: Replays, Enviar, Meu clã.')]), el('h4', {}, 'Quem é do clã'),
         el('div', { class: 'lista' }, ...k.membros.map((x, i) => el('div', { class: 'linha' + (x.id === c.id ? ' eu' : '') }, el('i', {}, String(i + 1)), el('img', { src: this.l.portraits[x.s] || '', alt: '' }), el('div', {}, el('b', {}, x.n + (x.lider ? ' (líder)' : '')), el('small', {}, emblema(nivelDe(x.pr | 0)), x.on ? el('span', { class: 'ok' }, 'online') : 'offline', ` · ${num(x.pontos)} pontos`)),
           el('div', {}, ...(k.lider && x.id !== c.id ? [certeza('Líder', { a: 'lider', j: x.id }, `${x.n} é o novo líder`), certeza('Tirar', { a: 'expulsa', j: x.id })] : []))))),
         el('p', { class: 'nota' }, 'Cada R.P. ganho em partida e cada eliminação somam pontos para o clã. A sigla aparece antes do seu nick.'));
