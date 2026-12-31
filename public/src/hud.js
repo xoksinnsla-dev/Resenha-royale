@@ -323,14 +323,15 @@ export class HUD {
     }
     const hv = ground && !(p.stunT > 0) && game.helis.perto(p);
     if (hv) { prompt = 'Entrar no helicóptero'; color = '#ff86ae'; }
-    else if (p.alive && !game.over && p.mode === 'heli') { prompt = p.hseat ? 'Pular do helicóptero' : 'Sair do helicóptero'; color = '#8ff0ff'; }
+    else if (ground && !(p.stunT > 0) && game.helis.pertoCorda(p)) { prompt = 'Subir na corda'; color = '#ffd98a'; }
+    else if (p.alive && !game.over && p.mode === 'heli') { prompt = p.piloto ? 'Sair do helicóptero' : 'Pular do helicóptero'; color = '#8ff0ff'; }
     else if (p.alive && !game.over && p.mode === 'drive') { prompt = 'Sair do veículo'; color = '#8ff0ff'; }
     else if (ground && !prompt && !(p.stunT > 0) && game.caixas.perto(p)) { prompt = 'Ligar o paredão de som'; color = '#ff86ae'; }
     else if (ground && !prompt && !(p.stunT > 0)) {
       const v = game.vehicles.near(p);
       if (v) { prompt = (game.vehicles.vaga ? 'Entrar de carona ' : 'Dirigir ') + (v.kind === 'car' || v.kind === 'lanca' ? 'o ' : 'a ') + v.k.label.toLowerCase(); color = '#8ff0ff'; }
     }
-    this.set('bUse', p.mode === 'drive' || p.mode === 'heli' ? 'SAIR' : prompt.endsWith(' a loja') ? 'LOJA' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
+    this.set('bUse', p.corda ? 'SOLTAR' : p.mode === 'drive' || p.mode === 'heli' ? 'SAIR' : prompt === 'Subir na corda' ? 'CORDA' : prompt.endsWith(' a loja') ? 'LOJA' : prompt.startsWith('Finalizar') ? 'FINALIZAR' : prompt.startsWith('Dirigir') ? 'DIRIGIR' : prompt.startsWith('Entrar') ? 'ENTRAR' : prompt.startsWith('Levantar') ? 'LEVANTAR' : prompt.startsWith('Parar') ? 'PARAR' : prompt.startsWith('Ligar') ? 'LIGAR' : 'PEGAR');
     this.equipe(p, W, H, cam);
     game.falas?.update(W, H, cam);
     game.volta.marca(W, H, cam); game.azul.tela(W, H, cam); game.largada?.nomes(W, H, cam);
@@ -357,7 +358,9 @@ export class HUD {
     }
     this.set('bUse', !prompt || !!p.entra || !!p.fin, 'hidden');
     if (p.down) { $('bImpulso').style.setProperty('--c', Math.round((p.carga || 0) * 360) + 'deg'); this.set('bImpulso', p.boteCd > 0 || !!p.pego, 'wait'); }
-    this.set('bTroca', !(p.carona && p.vehicle && !p.vehicle.seats?.[0]) || game.over, 'hidden');
+    const desc = p.carona && p.mode === 'heli' && !p.corda && p.heli?.corda;
+    this.set('bTroca', !(desc || (p.carona && p.vehicle && !p.vehicle.seats?.[0])) || game.over, 'hidden');
+    this.set('bTroca', desc ? 'IR PARA A CORDA' : 'PEGAR O VOLANTE');
 
     // salto
     const air = p.mode === 'plane' || p.mode === 'skydive' || p.mode === 'parachute';
@@ -369,8 +372,9 @@ export class HUD {
       this.set('bJumpOut', p.mode === 'plane' ? 'PULAR' : 'ABRIR PARAQUEDAS');
       $('bJumpOut').disabled = false;
     }
-    document.body.classList.toggle('flying', air || (p.mode === 'heli' && !p.hseat));
-    document.body.classList.toggle('heli', p.mode === 'heli' && !p.hseat);
+    document.body.classList.toggle('flying', air || p.piloto);
+    document.body.classList.toggle('heli', p.piloto);
+    document.body.classList.toggle('nacorda', !!p.corda);
     this.heli(p);
     document.body.classList.toggle('drive', p.mode === 'drive' && !p.carona);
     document.body.classList.toggle('carona', p.carona);
@@ -586,10 +590,9 @@ export class HUD {
   heli(p) {
     const h = p.mode === 'heli' ? p.heli : null, e = $('heliBar');
     this.set('heliBar', !h || this.game.over || !!this.game.replay, 'hidden');
-    const t = h && !p.hseat ? (h.baixo ? 'SUBIR' : 'DESCER') : 'SUBIR';
-    if (this.txHeli !== t) { this.txHeli = t; $('bPula').firstElementChild.textContent = t; }
     if (!h) return;
-    const s = p.hseat || h.dono.remote ? `Carona com ${h.dono.name}` : !h.mexeu ? 'Esperando o time' : `Combustível: ${Math.max(0, Math.ceil(HELI.dur - h.t))} s`, k = Math.max(0, h.hp / HELI.vida);
+    if (p.piloto) this.set('bCorda', h.corda ? 'RECOLHER' : 'CORDA');
+    const s = !p.piloto || h.dono.remote ? `Carona com ${h.dono.name}` : !h.mexeu ? 'Esperando o time' : `${Math.max(0, Math.ceil(HELI.dur - h.t))} s de voo · altura ${Math.max(0, Math.round(p.pos.y - Math.max(0, this.game.world.terrain.heightAt(p.pos.x, p.pos.z))))} m`, k = Math.max(0, h.hp / HELI.vida);
     if (e.dataset.s !== s) { e.dataset.s = s; e.firstElementChild.textContent = s; }
     const i = e.querySelector('i'); i.style.width = (k * 100).toFixed(0) + '%'; i.style.background = k > 0.5 ? '#62f08a' : k > 0.25 ? '#ffd23f' : '#ff4d5f';
   }

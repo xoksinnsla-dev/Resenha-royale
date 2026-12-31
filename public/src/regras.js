@@ -28,7 +28,7 @@ export const HABILIDADES = {
   juliano: 'Inverte o controle de quem estiver por perto por 6 segundos.',
   otto: 'Bolo de caneca que cura, ou acarajé que arde no inimigo.',
   break: 'Chama um clone azul que cura 25 de vida a cada 3 segundos.',
-  oliver: 'Chama um helicóptero de 4 lugares por 20 segundos. O time entra junto e atira de lá; ele é resistente, mas pode ser derrubado.',
+  oliver: 'Pilota um helicóptero de 4 lugares por 30 segundos: sobe, desce e solta uma corda para o time subir ou atirar pendurado. É resistente, mas dá para derrubar.',
   pegueogato: 'Pega um gato que anda com você e pula em quem te atacar.',
   choraxx: 'Chinelo teleguiado: persegue o inimigo, faz curva e volta pro pé.',
   principe: 'Fica invisível por 3,5 segundos (atirar revela) e dá uma caneta que tira 25 de vida em quem estiver perto.',

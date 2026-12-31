@@ -8,9 +8,10 @@ import { arm } from './powers.js';
 const PI = Math.PI, clamp = THREE.MathUtils.clamp, mix = THREE.MathUtils.lerp;
 const liso = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const giro = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const _c = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), CIMA = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
-export const HELI = { vida: 1200, dur: 20, alto: 24, baixo: 1.55, vel: 15, espera: 4, chega: 1.6, sobe: 0.5, raio: 270, porta: 3.6, dano: 15 };
+export const HELI = { vida: 1200, dur: 30, alto: 24, baixo: 1.55, teto: 46, sobeDesce: 12, vel: 15, corda: 13, espera: 4, chega: 1.6, sobe: 0.5, raio: 270, porta: 3.6, dano: 15 };
 // piloto, copiloto e as duas portas (x para a esquerda, z para a frente); vira: para onde o banco olha
 export const BANCOS = [{ x: -0.45, y: 0, z: 0.72, vira: 0 }, { x: 0.45, y: 0, z: 0.72, vira: 0 }, { x: 0.6, y: 0.02, z: -0.5, vira: 1.25 }, { x: -0.6, y: 0.02, z: -0.5, vira: -1.25 }];
 const ORI = { x: -BANCOS[0].x, y: 0.06, z: -BANCOS[0].z };
@@ -116,7 +117,8 @@ export function modeloHeli() {
   c.add(corpo, vidro, rotor, disco, cauda);
   for (const s of [-1, 1]) { const p = new THREE.Mesh(P.placa, P.mp); p.scale.setScalar(0.92); p.position.set(s * 0.985, 1.06, -1.72); p.rotation.y = s * (PI / 2 + 0.22 * 1); c.add(p); }
   const luzes = [[0.88, 1.5, -4.46, '#ff3344'], [-0.88, 1.5, -4.46, '#33ff77'], [0, 2.78, -5.32, '#ffffff'], [0, -0.18, 1.98, '#fff2b0']].map(([x, y, z, cor]) => { const m = new THREE.Mesh(P.luz, new THREE.MeshBasicMaterial({ color: cor })); m.position.set(x, y, z); c.add(m); return m; });
-  g.userData = { rotor, tail: cauda, cauda, disco, luzes, t: 0 };
+  const reta = new THREE.Mesh((P.reta ||= new THREE.CylinderGeometry(0.035, 0.035, HELI.corda, 7).translate(0, -HELI.corda / 2 - 0.5, 0)), (P.mr ||= new THREE.MeshLambertMaterial({ color: '#d9b37a' }))); reta.visible = false; reta.position.z = -0.2; c.add(reta);
+  g.userData = { reta, rotor, tail: cauda, cauda, disco, luzes, t: 0 };
   return g;
 }
 export function giraHeli(m, dt) {
@@ -127,6 +129,7 @@ export function giraHeli(m, dt) {
 
 // ---------------------------------------------------------------- corpo sentado
 export function poseHeli(b, a) {
+  if (a.corda) return poseCorda(b, a);
   const i = a.hseat || 0, e = a.sobeHeli, s = e ? liso(e.t / 0.45, 0.25, 1) : 1, L = (r, x, y, z) => r.set(mix(r.x, x, s), mix(r.y, y, s), mix(r.z, z, s)), porta = i > 1, t = a.game?.time || 0;
   if (porta) { // sentado na porta, pernas para fora balançando
     const w = Math.sin(t * 2.3 + i) * 0.12;
@@ -136,6 +139,56 @@ export function poseHeli(b, a) {
   const d = giro(a.yaw - (a.rumo ?? a.yaw));
   if (a.wmesh?.visible) { b.spine.rotation.y += d * 0.45; b.chest.rotation.y += d * 0.55; }
   else { b.head.rotation.y += clamp(d, -1.2, 1.2) * 0.8; b.chest.rotation.y += clamp(d, -1, 1) * 0.2; if (!a.healing) { arm(b, 'L', 0.35, -0.85, 0.3, -0.15, -0.45, 0.9); arm(b, 'R', -0.35, -0.85, 0.3, 0.15, -0.45, 0.9); } }
+}
+
+// pendurado: mão esquerda na corda, pernas abraçando; subindo, puxa com as duas
+const ALTURA_MAO = 1.78; // da sola do pé até a mão que segura
+function poseCorda(b, a) {
+  const t = a.game?.time || 0, k = a.corda, anda = Math.min(1, Math.abs(k.anda || 0)), w = Math.sin((k.fase || 0) * 5.2), sol = Math.sin(t * 2.1 + a.id) * 0.05, arma = a.wmesh?.visible;
+  b.thighL.rotation.set(-0.95 - 0.35 * w * anda + sol, 0, -0.1); b.thighR.rotation.set(-0.7 - 0.35 * w * anda - sol, 0, 0.12);
+  b.shinL.rotation.set(1.35 + 0.3 * w * anda, 0, 0); b.shinR.rotation.set(1.55 + 0.3 * w * anda, 0, 0); b.footL.rotation.set(0.35, 0, 0); b.footR.rotation.set(0.55, 0, 0);
+  arm(b, 'L', 0.02, 1, 0.22 + 0.06 * w * anda, -0.22, 1 - 0.35 * Math.max(0, w) * anda, 0.12);
+  if (!arma && !a.healing) arm(b, 'R', -0.02, 0.95 - 0.5 * Math.max(0, -w) * anda, 0.35, 0.28, 0.8 - 0.4 * Math.max(0, -w) * anda, 0.2);
+  b.head.rotation.x -= anda ? 0.25 * Math.sign(k.anda) : 0;
+}
+
+// corda de verdade: pontos que balançam com o voo
+const NOS = 9;
+class Corda {
+  constructor(root) {
+    this.len = 0; this.p = Array.from({ length: NOS }, () => new THREE.Vector3()); this.q = this.p.map((v) => v.clone()); this.solta = false;
+    Corda.g ||= [new THREE.CylinderGeometry(0.035, 0.035, 1, 7), new THREE.SphereGeometry(0.075, 8, 6)]; Corda.m ||= [new THREE.MeshLambertMaterial({ color: '#d9b37a' }), new THREE.MeshLambertMaterial({ color: '#b98a4e' })];
+    this.fio = new THREE.InstancedMesh(Corda.g[0], Corda.m[0], NOS - 1); this.no = new THREE.InstancedMesh(Corda.g[1], Corda.m[1], NOS);
+    this.fio.frustumCulled = this.no.frustumCulled = false; this.fio.castShadow = true; root.add(this.fio, this.no); this.root = root;
+  }
+  // alvo: ponto de cima; peso: quem está pendurado puxa para baixo
+  passo(top, on, dt, chao, livre = 1) {
+    const quer = on ? HELI.corda : 0, antes = this.len; this.len += clamp(quer - this.len, -dt * 14, dt * 11);
+    if (this.len < 0.05) { this.len = Math.max(0, this.len); this.fio.visible = this.no.visible = false; this.p.forEach((v, i) => { v.copy(top); this.q[i].copy(top); }); return; }
+    if (antes < 0.05) this.p.forEach((v, i) => { v.copy(top); v.y -= i * 0.02; this.q[i].copy(v); });
+    const seg = this.len / (NOS - 1), h = Math.min(dt, 0.05) / 2;
+    for (let s = 0; s < 2; s++) {
+      for (let i = 1; i < NOS; i++) { const v = this.p[i], o = this.q[i], dx = (v.x - o.x) * 0.992, dy = (v.y - o.y) * 0.992, dz = (v.z - o.z) * 0.992; o.copy(v); v.x += dx; v.y += dy - 17 * h * h; v.z += dz; }
+      for (let k = 0; k < 10; k++) {
+        this.p[0].copy(top);
+        for (let i = 0; i < NOS - 1; i++) { const a = this.p[i], b = this.p[i + 1], d = _v.subVectors(b, a), l = d.length() || 1e-4, e = (l - seg) / l; if (i) { a.addScaledVector(d, e * 0.5); b.addScaledVector(d, -e * 0.5); } else b.addScaledVector(d, -e); }
+      }
+    }
+    if (livre) for (let i = 1; i < NOS; i++) { const v = this.p[i], y = chao(v.x, v.z, v.y) + 0.06; if (v.y < y) { v.y = y; const o = this.q[i]; o.x = mix(o.x, v.x, 0.5); o.z = mix(o.z, v.z, 0.5); o.y = y; } }
+    this.pinta();
+  }
+  pinta() {
+    this.fio.visible = this.no.visible = true;
+    for (let i = 0; i < NOS; i++) {
+      this.no.setMatrixAt(i, _m.makeScale(i === NOS - 1 ? 1.5 : 1, i === NOS - 1 ? 1.5 : 1, i === NOS - 1 ? 1.5 : 1).setPosition(this.p[i]));
+      if (i === NOS - 1) break;
+      const d = _v.subVectors(this.p[i], this.p[i + 1]), l = d.length() || 1e-4;
+      this.fio.setMatrixAt(i, _m.compose(_c.addVectors(this.p[i], this.p[i + 1]).multiplyScalar(0.5), _q.setFromUnitVectors(CIMA, d.multiplyScalar(1 / l)), _s.set(1, l, 1)));
+    }
+    this.fio.instanceMatrix.needsUpdate = this.no.instanceMatrix.needsUpdate = true;
+  }
+  em(d, out) { const s = clamp(d / Math.max(0.01, this.len), 0, 1) * (NOS - 1), i = Math.min(NOS - 2, Math.floor(s)); return out.lerpVectors(this.p[i], this.p[i + 1], s - i); } // d metros abaixo do helicóptero
+  tira() { this.root.remove(this.fio, this.no); this.fio.dispose(); this.no.dispose(); }
 }
 
 // ---------------------------------------------------------------- os helicópteros da partida
@@ -150,12 +203,12 @@ export class Helis {
       for (const [x, z] of [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) if (w.colliders.ceilingY(a.pos.x + x, a.pos.z + z, 0.4, gy + 1.8) < gy + 9) { g.powers.toast(a, 'Vá para um lugar aberto para chamar o helicóptero', '#ffd1d1'); return false; }
     }
     this.l.filter((h) => h.dono === a).forEach((h) => this.tira(h));
-    const m = modeloHeli(), h = { dono: a, m, fase: 'chega', t: 0, hp: HELI.vida, mostra: HELI.vida, baixo: true, mexeu: false, seats: [null, null, null, null], yaw: a.yaw, incl: 0, rola: 0, puff: 0, som: 0, dor: 0, ps: ESFERAS.map(() => new THREE.Vector3()), de: a.pos.clone(), pouso: new THREE.Vector3(a.pos.x - c * 2.3, 0, a.pos.z + s * 2.3) };
+    const m = modeloHeli(), h = { dono: a, m, fase: 'chega', t: 0, hp: HELI.vida, mostra: HELI.vida, alt: HELI.baixo, get baixo() { return this.alt < 3; }, mexeu: false, corda: false, fio: new Corda(this.root), seats: [null, null, null, null], yaw: a.yaw, incl: 0, rola: 0, puff: 0, som: 0, dor: 0, ps: ESFERAS.map(() => new THREE.Vector3()), de: a.pos.clone(), pouso: new THREE.Vector3(a.pos.x - c * 2.3, 0, a.pos.z + s * 2.3) };
     h.pouso.y = Math.max(gy, this.chao(h.pouso.x, h.pouso.z, gy + 1)) + HELI.baixo;
     h.alvo = this.alvo(h);
     this.root.add(m); this.l.push(h);
     a.heli = h; a.hseat = 0; a.heliFim = -9;
-    if (idade > HELI.chega + HELI.sobe) { h.fase = 'voa'; h.t = idade - HELI.chega - HELI.sobe; h.baixo = false; h.mexeu = true; g.refazAlvos(); this.poe(h, 0.01); return true; }
+    if (idade > HELI.chega + HELI.sobe) { h.fase = 'voa'; h.t = idade - HELI.chega - HELI.sobe; h.alt = HELI.alto; h.mexeu = true; g.refazAlvos(); this.poe(h, 0.01); return true; }
     a.locked = true; a.intent.fire = a.intent.aim = false; a.vel.set(0, 0, 0); a.healing = a.reloadT = a.emote = null;
     g.powers.toast(a, 'O helicóptero está chegando!');
     const p = g.player;
@@ -227,19 +280,20 @@ export class Helis {
   banco(h, i, out) { const b = BANCOS[i], o = BANCOS[0]; return out.set(b.x - o.x, b.y - o.y, b.z - o.z).applyQuaternion(h.m.quaternion).add(h.m.position); }
   entra(a, h, i = this.vaga(h, a)) {
     if (!i) return;
-    a.heli = h; a.hseat = i; h.seats[i] = a; a.mode = 'heli';
+    a.corda = null; a.heli = h; a.hseat = i; h.seats[i] = a; a.mode = 'heli';
     a.healing = a.reloadT = a.emote = a.reviving = null; a.crouching = false; a.desl = null; a.intent.fire = a.intent.aim = a.intent.jump = false; a.vel.set(0, 0, 0);
     a.sobeHeli = { t: 0, x: a.pos.x, y: a.pos.y, z: a.pos.z };
     if (a.isPlayer) { this.game.input.crouch = this.game.input.aim = false; this.game.hud.syncToggles(); this.game.audio.swing(a.pos, true); this.game.powers.toast(a, 'Dá para atirar daqui! Toque em SAIR para pular', '#8ff0ff'); }
   }
-  solta(a) { const h = a.heli; if (h && h.seats[a.hseat] === a) h.seats[a.hseat] = null; a.heli = null; a.hseat = 0; a.sobeHeli = null; a.rumo = null; a.pose = null; }
+  solta(a) { const h = a.heli; a.corda = null; if (h && h.seats[a.hseat] === a) h.seats[a.hseat] = null; a.heli = null; a.hseat = 0; a.sobeHeli = null; a.rumo = null; a.pose = null; }
   // pula fora: perto do chão, desce andando; no alto, abre o paraquedas
   sai(a) {
-    const g = this.game, h = a.heli, i = a.hseat, x = h ? BANCOS[i].x : 0;
+    const g = this.game, h = a.heli, i = a.hseat, x = h ? BANCOS[i].x : 0, fio = !!a.corda;
     this.solta(a);
     if (a.mode !== 'heli') return;
     const alto = a.pos.y - this.chao(a.pos.x, a.pos.z, a.pos.y), l = x > 0 ? 1 : -1, c = Math.cos(h?.yaw || 0), s = Math.sin(h?.yaw || 0);
     a.onGround = false;
+    if (fio && alto < 5) { a.mode = 'ground'; a.vel.set(a.vel.x * 0.7, 0, a.vel.z * 0.7); return; }
     if (alto < 4) { a.mode = 'ground'; a.vel.set(c * l * 2.5, 1.5, -s * l * 2.5); g.world.colliders.moveXZ(a.pos, c * l * 1.5, -s * l * 1.5, 0.34, 1.7, 0.55); return; }
     a.mode = 'skydive'; a.vel.set(a.vel.x * 0.4 + c * l * 3, -3, a.vel.z * 0.4 - s * l * 3); a.pos.y -= 1.8;
     const b = g.brains.get(a);
@@ -247,11 +301,13 @@ export class Helis {
     g.deploy.open(a);
   }
   // estado que chegou de outro aparelho: v é o piloto, lug o banco
-  deLonge(a, v, lug) {
+  deLonge(a, v, lug, fio = false) {
     let h = this.de(v);
     if (!h && !lug && v === a.id && !(this.game.time - (a.heliFim ?? -9) < 3)) { this.chama(a, 3); h = this.de(v); } // entrei no meio do voo dele
     if (!h) { a.heli = null; a.hseat = lug; return; }
-    if (a.heli !== h || a.hseat !== lug) { if (a.heli) this.solta(a); a.heli = h; a.hseat = lug; h.seats[lug] = a; }
+    if (v === a.id) h.corda = fio;
+    else if (fio) { if (a.heli !== h || !a.corda) { this.solta(a); a.heli = h; a.hseat = 0; a.corda = { d: clamp(h.fio.p[0].y - a.pos.y - ALTURA_MAO, 0.7, Math.max(1, h.fio.len)), anda: 0, fase: 0, t: 1 }; } return; }
+    if (a.heli !== h || a.hseat !== lug || a.corda) { if (a.heli) this.solta(a); a.heli = h; a.hseat = lug; h.seats[lug] = a; }
   }
 
   // ---------- quadro a quadro ----------
@@ -273,8 +329,8 @@ export class Helis {
             if (!a.remote) {
               a.mode = 'heli'; a.pos.copy(h.pouso); a.vel.set(0, 0, 0);
               const amigos = g.duo && g.mates(a).some((m) => m.alive && !m.down && Math.hypot(m.pos.x - a.pos.x, m.pos.z - a.pos.z) < 45);
-              h.baixo = amigos; if (!amigos) h.mexeu = true;
-              g.powers.toast(a, amigos ? 'Esperando o time entrar. SUBIR decola!' : `${HELI.dur} segundos de voo: use o analógico`);
+              h.alt = amigos ? HELI.baixo : HELI.alto; if (!amigos) h.mexeu = true;
+              g.powers.toast(a, amigos ? 'Esperando o time entrar. Segure SUBIR para decolar!' : `${HELI.dur} segundos de voo. SUBIR e DESCER mudam a altura, CORDA puxa o time`);
             }
             g.refazAlvos();
           }
@@ -290,6 +346,8 @@ export class Helis {
       }
       giraHeli(h.m, h.fase === 'cai' ? dt * 0.35 : dt);
       this.poe(h, dt);
+      h.fio.passo(_p.set(ORI.x, -0.5, ORI.z - 0.2).applyMatrix4(h.m.matrixWorld), h.corda && h.fase === 'voa', dt, (x, z, y) => this.chao(x, z, y + 0.6), !this.naCorda(h).length || 1);
+      if (h.fase === 'voa') for (const o of this.naCorda(h)) this.pendura(h, o, dt);
       // vento, fumaça e som
       const d = g.camDist(h.ps[0]), forca = 1 - h.hp / HELI.vida;
       if (h.fase !== 'cai' && d < 75 && (h.som -= dt) <= 0) { h.som = 0.105; g.audio.helice?.(h.ps[0], g.player.heli === h); }
@@ -303,25 +361,78 @@ export class Helis {
     const g = this.game, brain = g.brains.get(a), it = a.intent, W = g.world;
     let hx = it.x, hz = it.z;
     const cheio = h.seats.slice(1).filter(Boolean).length, vindo = h.baixo && !h.mexeu && g.duo ? g.mates(a).filter((m) => m.alive && !m.down && m.mode === 'ground' && Math.hypot(m.pos.x - a.pos.x, m.pos.z - a.pos.z) < 30).length : 0;
-    if (!h.mexeu && h.baixo) { if (h.t > HELI.espera || !vindo || cheio === 3) { h.baixo = false; h.mexeu = true; h.t = 0; if (a.isPlayer) g.powers.toast(a, `${HELI.dur} segundos de voo: use o analógico`); } }
-    if (it.jump) { it.jump = false; if (!h.mexeu) h.t = 0; h.baixo = !h.baixo; h.mexeu = true; if (a.isPlayer) g.audio.ui(); }
+    if (!h.mexeu && h.baixo) { if (h.t > HELI.espera || !vindo || cheio === 3) { h.alt = HELI.alto; h.mexeu = true; h.t = 0; if (a.isPlayer) g.powers.toast(a, `${HELI.dur} segundos de voo. Segure SUBIR ou DESCER para mudar a altura`); } }
+    if (it.sobe || it.desce) { if (!h.mexeu) { h.t = 0; h.mexeu = true; } h.alt = clamp(h.alt + (it.sobe ? 1 : -1) * HELI.sobeDesce * dt, HELI.baixo, HELI.teto); }
+    if (it.corda) { it.corda = false; this.mexeCorda(h, a); }
     if (brain) {
       const z = g.zone, dx = z.nx - a.pos.x, dz = z.nz - a.pos.z, d = Math.hypot(dx, dz) || 1;
       hx = d > 8 && !h.baixo ? dx / d : 0; hz = d > 8 && !h.baixo ? dz / d : 0;
       if (d > 8 && !h.baixo) a.yaw = Math.atan2(hx, hz);
     }
     const l = Math.hypot(hx, hz); if (l > 1) { hx /= l; hz /= l; }
-    const v = HELI.vel * (h.baixo ? 0.6 : 1), k = Math.min(1, dt * 2.5);
+    const v = HELI.vel * mix(0.55, 1, liso(h.alt, 2, 10)) * (h.corda ? 0.8 : 1), k = Math.min(1, dt * 2.5);
     a.vel.x += (hx * v - a.vel.x) * k; a.vel.z += (hz * v - a.vel.z) * k; a.vel.y = 0;
     const x0 = a.pos.x, z0 = a.pos.z;
     W.colliders.moveXZ(a.pos, a.vel.x * dt, a.vel.z * dt, 1.5, 2.2, 0.3); // não atravessa prédio
     if (Math.hypot(a.pos.x - x0, a.pos.z - z0) < Math.hypot(a.vel.x, a.vel.z) * dt * 0.4) { a.vel.x *= 0.6; a.vel.z *= 0.6; }
     const r = Math.hypot(a.pos.x, a.pos.z); if (r > HELI.raio) { a.pos.x *= HELI.raio / r; a.pos.z *= HELI.raio / r; }
     const solo = Math.max(this.chao(a.pos.x, a.pos.z, a.pos.y + 0.5), this.chao(h.ps[0].x, h.ps[0].z, a.pos.y + 0.5));
-    const want = h.baixo ? solo + HELI.baixo : Math.max(0, W.terrain.heightAt(a.pos.x, a.pos.z)) + HELI.alto;
-    a.pos.y += clamp(want - a.pos.y, -14, 14) * Math.min(1, dt * (h.baixo ? 1.7 : 1.5)); if (a.pos.y < solo + 1.2) a.pos.y = solo + 1.2;
+    const terra = Math.max(0, W.terrain.heightAt(a.pos.x, a.pos.z)), want = Math.max(solo + HELI.baixo, mix(solo, terra, liso(h.alt, 5, 14)) + h.alt); // baixinho segue telhados; no alto, só o terreno
+    a.pos.y += clamp(want - a.pos.y, -14, 14) * Math.min(1, dt * 1.9); if (a.pos.y < solo + 1.2) a.pos.y = solo + 1.2;
     if (h.mexeu && h.t > HELI.dur) return this.cai(h);
     if (it.use) { it.use = false; this.cai(h); }
+  }
+  // soltar ou recolher a corda; com gente pendurada ela não sobe
+  mexeCorda(h, a) {
+    const g = this.game;
+    if (h.corda && this.naCorda(h).length) return g.powers.toast(a, 'Tem gente na corda!', '#ffd1d1');
+    h.corda = !h.corda; if (!h.mexeu) { h.t = 0; h.mexeu = true; }
+    if (a.isPlayer) { g.audio.swing(a.pos, true); g.powers.toast(a, h.corda ? 'Corda solta! O time pode subir por ela' : 'Corda recolhida', '#ffd98a'); }
+  }
+  naCorda(h) { return this.game.actors.filter((o) => o.corda && o.heli === h && o.mode === 'heli' && o.alive); }
+  // ponta ou meio da corda ao alcance da mão
+  pertoCorda(a) {
+    if (!a.alive || a.down || a.mode !== 'ground' || a.nada || a.sobe || a.locked) return null;
+    for (const h of this.l) {
+      if (h.fase !== 'voa' || h.fio.len < 4 || h.dono.team !== a.team || h.dono === a) continue;
+      for (let i = NOS - 1; i > 1; i--) { const n = h.fio.p[i]; if (Math.hypot(n.x - a.pos.x, n.z - a.pos.z) < 1.7 && n.y > a.pos.y - 0.4 && n.y < a.pos.y + 2.7) return { h, d: Math.min(h.fio.len, h.fio.p[0].distanceTo(_p.set(n.x, a.pos.y + ALTURA_MAO, n.z))) }; }
+    }
+    return null;
+  }
+  agarra(a, h, d = h.fio.len) {
+    for (const o of this.naCorda(h)) if (o !== a && Math.abs(o.corda.d - d) < 1.7) d = o.corda.d + 1.7; // um embaixo do outro
+    if (d > h.fio.len + 0.4) { this.game.powers.toast(a, 'A ponta da corda está ocupada', '#ffd1d1'); return false; }
+    if (a.heli) this.solta(a);
+    a.heli = h; a.hseat = 0; a.mode = 'heli'; a.corda = { d: Math.min(d, h.fio.len), anda: 0, fase: 0, dentro: 0, px: a.pos.x, py: a.pos.y, pz: a.pos.z, t: 0 };
+    a.healing = a.reloadT = a.emote = a.reviving = null; a.crouching = false; a.desl = null; a.intent.fire = a.intent.aim = a.intent.jump = false; a.vel.set(0, 0, 0);
+    if (a.isPlayer) { this.game.input.crouch = this.game.input.aim = false; this.game.hud.syncToggles(); this.game.audio.swing(a.pos, true); this.game.powers.toast(a, 'Analógico sobe e desce na corda. Dá para atirar daqui!', '#ffd98a'); }
+    return true;
+  }
+  // corpo pendurado: acompanha o balanço; quem é deste aparelho sobe, desce e entra na cabine
+  pendura(h, a, dt) {
+    const g = this.game, k = a.corda, L = h.fio.len, eu = !a.remote;
+    if (eu) {
+      if (!h.corda || L < 3) { this.sai(a); return; }
+      let v = clamp(k.vai || 0, -1, 1) * 3.1; if (Math.abs(v) < 0.5) v = 0;
+      let d = clamp(k.d - v * dt, 0.7, L); // d: metros abaixo do helicóptero
+      for (const o of this.naCorda(h)) if (o !== a && Math.abs(o.corda.d - d) < 1.6 && Math.abs(o.corda.d - d) < Math.abs(o.corda.d - k.d)) d = k.d;
+      k.anda = (k.d - d) / Math.max(dt, 0.004) / 3.1; k.d = d;
+      if (d < 1.1 && v > 0) { const i = this.vaga(h, a); if (i) { const x = a.pos.clone(); this.entra(a, h, i); a.sobeHeli.x = x.x; a.sobeHeli.y = x.y; a.sobeHeli.z = x.z; return; } if (!(k.aviso > g.time)) { k.aviso = g.time + 3; g.powers.toast(a, 'Cabine cheia: fique na corda', '#ffd1d1'); } }
+    } else { // de outro aparelho: a altura dele diz em que ponto da corda está
+      const d = clamp(h.fio.p[0].y - (a.pos.y + ALTURA_MAO), 0.7, L); k.anda = clamp((k.d - d) / Math.max(dt, 0.004) / 3.1, -1, 1) * 0.5 + (k.anda || 0) * 0.5; if (Math.abs(k.anda) < 0.15) k.anda = 0; k.d += (d - k.d) * Math.min(1, dt * 10);
+    }
+    k.fase += k.anda * dt; k.t += dt;
+    h.fio.em(k.d, _p);
+    const s = Math.sin(a.yaw), c = Math.cos(a.yaw), u = liso(k.t / 0.3, 0, 1); // a corda passa na frente do ombro esquerdo
+    let x = _p.x - s * 0.2 - c * 0.2, y = _p.y - ALTURA_MAO, z = _p.z - c * 0.2 + s * 0.2;
+    const solo = this.chao(x, z, y + 1); if (y < solo) y = solo;
+    if (eu) { x = mix(k.px, x, u); y = mix(k.py, y, u); z = mix(k.pz, z, u); }
+    a.pos.set(x, y, z); a.vel.copy(h.dono.vel); a.rumo = a.yaw; a.pose = (b) => poseHeli(b, a);
+    if (!eu) return;
+    // bateu numa parede: solta a corda
+    const bate = g.world.colliders.query(x - 0.15, z - 0.15, x + 0.15, z + 0.15, []).some((b) => b.y1 > y + 0.7 && b.y0 < y + 1.3);
+    k.dentro = bate ? k.dentro + dt : 0;
+    if (!bate) (k.livre ||= new THREE.Vector3()).copy(a.pos); else if (k.dentro > 0.12) { if (k.livre) a.pos.copy(k.livre); this.sai(a); g.powers.toast(a, 'Você bateu e soltou a corda!', '#ffb26b'); }
   }
   transforma(h, a, dt) {
     const s = Math.sin(h.yaw), c = Math.cos(h.yaw), fr = a.vel.x * s + a.vel.z * c, la = a.vel.x * c - a.vel.z * s, k = Math.min(1, dt * 4);
@@ -340,6 +451,7 @@ export class Helis {
     h.seats[0] = h.dono;
     for (const a of g.actors) {
       if (a.heli !== h || a.mode !== 'heli' || !a.alive) { if (a.heli === h && a !== h.dono && !a.remote && a.mode !== 'heli') this.solta(a); continue; }
+      if (a.corda) continue; // pendurado: resolvido junto com a corda
       const i = a === h.dono ? 0 : a.hseat, o = h.seats[i];
       if (i && o && o !== a && o.heli === h && o.mode === 'heli' && !a.remote && o.id < a.id) { const n = [1, 2, 3].find((x) => !h.seats[x]); if (n) { a.hseat = n; h.seats[n] = a; } else { this.sai(a); } continue; } // dois no mesmo banco
       h.seats[i] = a;
@@ -363,7 +475,7 @@ export class Helis {
     if (g.camDist(m.position) < 140) g.audio.impact(m.position, false);
     return true;
   }
-  tira(h) { const i = this.l.indexOf(h); if (i >= 0) this.l.splice(i, 1); if (h.fase !== 'cai') for (const a of this.game.actors) if (a.heli === h) { if (!a.remote && a.mode === 'heli') this.sai(a); else this.solta(a); } this.root.remove(h.m); h.m.userData.luzes.forEach((l) => l.material.dispose()); this.game.refazAlvos(); }
+  tira(h) { const i = this.l.indexOf(h); if (i >= 0) this.l.splice(i, 1); if (h.fase !== 'cai') for (const a of this.game.actors) if (a.heli === h) { if (!a.remote && a.mode === 'heli') this.sai(a); else this.solta(a); } this.root.remove(h.m); h.fio.tira(); h.m.userData.luzes.forEach((l) => l.material.dispose()); this.game.refazAlvos(); }
   limpa() { for (const h of [...this.l]) this.tira(h); }
 
   // barra de vida em cima dele, para todo mundo ver

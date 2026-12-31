@@ -49,7 +49,7 @@ export class Animator {
   constructor(char) {
     this.c = char;
     this.b = char.bones;
-    this.one = char.id === 'choraxx';
+    this.one = this.canhoto = char.id === 'choraxx';
     this.holder = new THREE.Object3D();
     this.b.chest.add(this.holder);
     this.rest = {};
@@ -98,6 +98,7 @@ export class Animator {
   update(dt, s) {
     this.t += dt;
     this.reset();
+    this.one = this.canhoto || !!s.umaMao;
     const b = this.b;
     this.kick *= Math.exp(-dt * 13);
     this.hit *= Math.exp(-dt * 7);

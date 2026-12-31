@@ -66,7 +66,7 @@ export class BotBrain {
     const armado = this.power() > 0;
     for (const o of game.alvos) {
       if (o.raio && (!armado || a.hp < 45 || a.pos.distanceTo(o.pos) > 40)) continue; // só encara o chefão quem está inteiro
-      if (o === a || o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly')) continue;
+      if (o === a || o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly' && !o.corda)) continue;
       let d = a.pos.distanceTo(o.pos) * (o.down ? 2 : 1); // quem ainda está de pé é mais perigoso
       if (o === this.target) d *= 0.6;
       if (o.raio) d = d * 1.5 + 6; // gente é prioridade
@@ -214,6 +214,9 @@ export class BotBrain {
     // helicóptero do time esperando no chão: corre e entra
     const hq = game.duo && !(t && this.visible && td < 12) ? game.helis.l.find((h) => h.fase !== 'cai' && h.baixo && h.dono.team === a.team && h.dono !== a && h.seats.slice(1).includes(null) && Math.hypot(h.pouso.x - a.pos.x, h.pouso.z - a.pos.z) < 42) : null;
     if (hq) { if (game.helis.perto(a) === hq) { this.voou = false; game.helis.entra(a, hq); this.goal = null; this.state = 'idle'; } else { const q = hq.fase === 'voa' ? hq.ps[0] : hq.pouso; this.setGoal(q.x, q.z, 'ordem'); } return; }
+    // corda solta perto do chão: agarra e sobe
+    const hc = game.duo && !(t && this.visible && td < 12) ? game.helis.l.find((h) => h.fase === 'voa' && h.corda && h.fio.len > 9 && h.dono.team === a.team && h.dono !== a && h.dono.human && Math.hypot(h.dono.vel.x, h.dono.vel.z) < 5 && Math.hypot(h.fio.p[8].x - a.pos.x, h.fio.p[8].z - a.pos.z) < 32 && h.fio.p[8].y < a.pos.y + 3.2 && game.helis.naCorda(h).length + h.seats.slice(1).filter(Boolean).length < 3) : null;
+    if (hc) { const q = game.helis.pertoCorda(a); if (q) { this.voou = true; game.helis.agarra(a, q.h, q.d); this.goal = null; this.state = 'idle'; } else this.setGoal(hc.fio.p[8].x, hc.fio.p[8].z, 'ordem'); return; }
     // alguém do time no volante com banco livre: corre e sobe junto
     const chofer = game.duo && !(t && this.visible && td < 18) ? game.mates(a).find((o) => o.alive && o.human && o.mode === 'drive' && o.seat === 0 && !o.entra?.sai && o.vehicle?.seats.length > 1 && o.vehicle.seats.includes(null) && Math.abs(o.vehicle.speed) < 4 && o.pos.distanceTo(a.pos) < 28) : null;
     if (chofer) {
@@ -294,7 +297,8 @@ export class BotBrain {
     it.x = it.z = 0; it.jump = it.fire = it.sprint = it.aim = it.crouch = it.reload = false;
     if (!v || a.entra) return;
     const d = v.seats[0];
-    if (hl) { if (!hl.baixo) this.voou = true; else if (this.voou && hl.mexeu && d?.human) { this.voou = false; g.helis.sai(a); return; } } // pousou: desce junto
+    if (hl && a.corda) { a.corda.vai = 1; if (hl.dono.pos.y - a.pos.y < 0) a.corda.vai = 0; } // na corda: sobe até a cabine
+    else if (hl) { if (!hl.baixo) this.voou = true; else if (this.voou && hl.mexeu && d?.human) { this.voou = false; g.helis.sai(a); return; } } // pousou: desce junto
     else if (!d || d.entra?.sai || d.team !== a.team || !d.human) { this.desceT = (this.desceT ?? 0.25 + a.seat * 0.2) - dt; if (this.desceT <= 0) { this.desceT = null; g.vehicles.sair(a); } return; }
     this.desceT = null;
     this.think -= dt;

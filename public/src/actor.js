@@ -50,7 +50,7 @@ export class Actor {
     this.face = this.feet = 0; this.lastYaw = 0; this.pvx = this.pvz = 0; this.idleT = 0; this.turning = false; this.slowT = 0;
     this.mode = 'ground';
     this.nada = false; this.sobe = null; this.comida = null;
-    this.heli = null; this.hseat = 0; this.sobeHeli = null;
+    this.heli = null; this.hseat = 0; this.sobeHeli = null; this.corda = null;
     this.vehicle = null; this.seat = 0; this.entra = null; this.rumo = null; this.passo = 0;
     this.intent = { x: 0, z: 0, sprint: false, jump: false, crouch: false, aim: false, fire: false, reload: false };
     this.aimPoint = new THREE.Vector3(0, 1.4, 10);
@@ -76,7 +76,8 @@ export class Actor {
 
   get weapon() { return this.cur >= 0 ? this.slots[this.cur] : null; }
   // carona sentado: pode mirar, atirar e se curar
-  get carona() { return (this.mode === 'drive' && this.seat > 0 && !this.entra) || (this.mode === 'heli' && this.hseat > 0 && !this.sobeHeli); }
+  get carona() { return (this.mode === 'drive' && this.seat > 0 && !this.entra) || (this.mode === 'heli' && (this.hseat > 0 || !!this.corda) && !this.sobeHeli); }
+  get piloto() { return this.mode === 'heli' && !this.hseat && !this.corda; }
   get def() { const w = this.weapon; return w ? WEAPONS[w.type] : null; }
   eye(out) { return out.set(this.pos.x, this.pos.y + (this.crouching ? 1.02 : 1.42), this.pos.z); }
 
@@ -333,7 +334,7 @@ export class Actor {
     if (this.game.largada?.ativa) return 0; // na ilha de espera ninguém se machuca
     if (this.game.x1 && !this.game.x1.vale && !this.remote) return 0; // entre um round e outro ninguém se machuca
     if (this.protT > 0 && !info.zone && !this.remote) return 0; // acabou de voltar no 4x4
-    if (!this.alive || this.mode === 'plane' || this.mode === 'heli' || (this.locked && !info.force && this.suitT == null) || this.game.ev.imortal(this)) return 0;
+    if (!this.alive || this.mode === 'plane' || (this.mode === 'heli' && !this.corda) || (this.locked && !info.force && this.suitT == null) || this.game.ev.imortal(this)) return 0;
     if (from && from !== this && from.team === this.team && !info.zone) return 0; // sem fogo amigo
     const net = this.game.net;
     if (net && !info.net) {
@@ -370,6 +371,7 @@ export class Actor {
 
   // em time: cai de joelhos e vai perdendo a vida até alguém levantar
   knock(from, info) {
+    if (this.heli) { this.game.helis.solta(this); this.mode = 'ground'; this.onGround = false; } // estava na corda: cai
     this.setDown(true);
     this.downBy = from;
     this.hp = 100;
@@ -512,7 +514,7 @@ export class Actor {
       dirZ: sp > 0.1 && this.mode !== 'drive' && this.mode !== 'heli' ? lz / sp : 1,
       onGround: this.onGround || agua || subindo || this.mode === 'drive' || this.mode === 'fly' || this.mode === 'launch' || this.mode === 'heli',
       vy: this.vel.y,
-      crouching: this.crouching, slide: this.crouching && this.onGround && !this.down && this.mode === 'ground' && !agua && !subindo && sp > (this.desl ? 3.4 : 5.2),
+      umaMao: !!this.corda, crouching: this.crouching, slide: this.crouching && this.onGround && !this.down && this.mode === 'ground' && !agua && !subindo && sp > (this.desl ? 3.4 : 5.2),
       sprint: this.intent.sprint && !this.crouching && sp > 5.8 && this.game.time - this.lastShot > 0.6,
       weapon: armed && !def.melee ? { hold: def.hold, kick: def.kick, left: this.meta.left } : null,
       aiming: this.intent.aim,
@@ -568,7 +570,7 @@ export function rayActor(o, d, a, max) {
   if (a.raio) return a.raio(o, d, max); // chefão
   const cr = a.down ? 0.62 : a.crouching ? 0.72 : 1;
   const x = a.pos.x, z = a.pos.z, y = a.pos.y;
-  if (a.mode === 'dead' || a.mode === 'heli') return null;
+  if (a.mode === 'dead' || (a.mode === 'heli' && !a.corda)) return null; // dentro do helicóptero a lataria protege; na corda, não
   let best = null;
   const nk = a.nada ? a.nadaK || 0 : 0, hx = Math.sin(a.face) * 0.62 * nk, hz = Math.cos(a.face) * 0.62 * nk;
   {

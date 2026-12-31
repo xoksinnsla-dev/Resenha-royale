@@ -76,12 +76,14 @@ export class PlayerCtl {
     const jump = input.take('jump');
 
     if (a.mode === 'heli') {
-      if (a.hseat > 0) { // carona no helicóptero: mira, atira e pula quando quiser
+      if (!a.piloto) { // carona no helicóptero: mira, atira e pula quando quiser
+        if (a.corda) a.corda.vai = m.y;
+        else if (input.take('troca') && a.heli?.corda && !a.sobeHeli) { game.helis.agarra(a, a.heli, 1.6); return; }
         if (input.take('use')) { it.fire = it.aim = false; game.helis.sai(a); return; }
         if (a.sobeHeli) { it.fire = it.aim = false; return; }
         return this.carona(a, it, input, dt, false);
       }
-      it.fire = it.aim = it.sprint = it.crouch = false; it.jump = jump; it.use = input.take('use');
+      it.fire = it.aim = it.sprint = it.crouch = false; it.use = input.take('use'); it.sobe = input.sobe || input.keys.has('Space'); it.desce = input.desce || input.keys.has('KeyC'); it.corda = input.take('corda'); input.crouch = false;
       for (const k of ['ability', 'wall', 'reload', 'heal', 'dance', 'next', 'prev']) input.take(k);
       a.yaw += angleDiff(this.yaw, a.yaw) * Math.min(1, dt * 5); return;
     }
@@ -144,6 +146,8 @@ export class PlayerCtl {
     if (input.take('use')) {
       const hv = game.helis.perto(a);
       if (hv) { game.helis.entra(a, hv); return; }
+      const hc = game.helis.pertoCorda(a);
+      if (hc) { game.helis.agarra(a, hc.h, hc.d); return; }
       const v = !game.fallen(a) && !game.finaliza.alvo(a) && !game.volta.pode(a) && !game.loot.nearest(a.pos) && !game.caixas.perto(a) && game.vehicles.near(a);
       if (v) { game.vehicles.enter(a, v); return; }
       game.interact(a);
@@ -227,7 +231,7 @@ export class PlayerCtl {
     const a = this.a;
     let best = null, bs = a.mode === 'fly' ? 0.32 : 0.13; // voando, a mira puxa de mais longe
     for (const o of this.game.alvos) {
-      if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly') || o.invisT > 0) continue;
+      if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && o.mode !== 'fly' && !o.corda) || o.invisT > 0) continue;
       _t.set(o.pos.x, o.pos.y + (o.meio || (o.crouching ? 0.75 : 1.1)), o.pos.z).sub(origin);
       const d = _t.length();
       if (d > 70 || d < 1) continue;
@@ -324,6 +328,7 @@ export class PlayerCtl {
       else if (a.carona) { // carona: câmera de tiro por cima do ombro
         const def = a.def, two = a.vehicle?.kind !== 'car' && a.mode !== 'heli';
         if (a.intent.aim && def?.scope) { this.scoped = true; fov = portrait ? 30 : 17; dist = 0.02; shoulder = 0.02; height = 1.46; }
+        else if (a.corda) { if (a.intent.aim) { fov *= 0.76; dist = 2.6; shoulder = 0.75; height = 1.7; } else { dist = 5.2; shoulder = 0.9; height = 1.9; } }
         else if (a.intent.aim && a.mode === 'heli') { fov *= 0.72; dist = 0.05; shoulder = 0; height = 1.3; } // da porta, olhando para fora
         else if (a.intent.aim) { fov *= 0.76; dist = 2.5; shoulder = 0.7; height = 1.75; }
         else { dist = a.mode === 'heli' ? 9 : two ? 4 : 4.8; shoulder = a.mode === 'heli' ? 1.6 : 0.75; height = a.mode === 'heli' ? 4.2 : two ? 1.75 : 2.05; }
@@ -392,13 +397,13 @@ export class PlayerCtl {
       else {
         let t = rayWorld(game.world, _o, _f, 400).t;
         for (const o of game.alvos) {
-          if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive')) continue;
+          if (o.team === a.team || !o.alive || (o.mode !== 'ground' && o.mode !== 'drive' && !o.corda)) continue;
           const r = rayActor(_o, _f, o, t);
           if (r) t = r.t;
         }
         a.aimPoint.copy(_o).addScaledVector(_f, Math.max(1.5, t));
         this.onEnemy = false;
-        for (const o of game.alvos) if (o.team !== a.team && o.alive && (o.mode === 'ground' || o.mode === 'drive') && rayActor(_o, _f, o, t + 0.5)) this.onEnemy = true;
+        for (const o of game.alvos) if (o.team !== a.team && o.alive && (o.mode === 'ground' || o.mode === 'drive' || o.corda) && rayActor(_o, _f, o, t + 0.5)) this.onEnemy = true;
       }
       if (snap) this.onEnemy = true;
     }

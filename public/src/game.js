@@ -397,7 +397,7 @@ export class Game {
     for (const b of this.bots) {
       if (this.largada?.ativa) { if (!b.a.remote && b.a.mode === 'ground') this.largada.bot(b, dt); continue; }
       if (parado) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = b.a.intent.jump = false; continue; }
-      if (b.a.alive && !b.a.remote && (b.a.mode === 'drive' || (b.a.mode === 'heli' && b.a.hseat > 0))) { b.carona(dt); continue; }
+      if (b.a.alive && !b.a.remote && (b.a.mode === 'drive' || (b.a.mode === 'heli' && !b.a.piloto))) { b.carona(dt); continue; }
       if (b.a.alive && !b.a.remote && b.a.mode === 'ground' && !b.a.locked && !b.a.stunT && !b.a.fin) {
         if (b.a.emote) { b.a.intent.x = b.a.intent.z = 0; b.a.intent.fire = false; }
         else b.update(dt);

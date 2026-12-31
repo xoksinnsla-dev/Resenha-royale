@@ -37,15 +37,15 @@ export function empacota(d, o, a) {
   d.setUint8(o + 13, (w ? (tw % 5) + 1 | w.rarity << 3 : 0) | (a.reloadT != null ? 32 : 0) | (a.healing ? 64 : 0) | (a.reviving ? 128 : 0));
   d.setUint8(o + 14, clamp(Math.ceil(a.hp), 0, 255));
   d.setUint8(o + 15, clamp(Math.ceil(a.shield), 0, 255));
-  d.setUint8(o + 16, (a.mode === 'heli' && a.heli && !a.hseat ? Math.ceil((a.heli.hp / HELI.vida) * 100) : Math.max(0, EMOTES.indexOf(a.emote))) | (tw > 4 ? 128 : 0)); // pilotando: vida da lataria no lugar da dança
-  d.setUint16(o + 17, (a.mode === 'heli' && a.heli ? (a.heli.dono.id + 1) | (a.hseat << 12) : a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0) | (a.nada ? 0x4000 : 0) | (a.sobe ? 0x8000 : 0), true); // veículo, banco, nadando, escalando
+  d.setUint8(o + 16, (a.piloto && a.heli ? Math.ceil((a.heli.hp / HELI.vida) * 100) : Math.max(0, EMOTES.indexOf(a.emote))) | (tw > 4 ? 128 : 0)); // pilotando: vida da lataria no lugar da dança
+  d.setUint16(o + 17, (a.mode === 'heli' && a.heli ? (a.heli.dono.id + 1) | (a.hseat << 12) : a.vehicle ? (a.vehicle.id + 1) | (a.seat << 12) : 0) | (a.nada ? 0x4000 : 0) | (a.sobe || (a.mode === 'heli' && (a.corda || (a.piloto && a.heli?.corda))) ? 0x8000 : 0), true); // veículo, banco, nadando, escalando
 }
 export function abrePacote(d, o, t) {
   const f = d.getUint8(o + 12), e = d.getUint8(o + 16), w = d.getUint8(o + 13) | (e & 128 ? 256 : 0), vb = d.getUint16(o + 17, true);
   return {
     t, x: d.getInt16(o + 1, true) / 100, y: d.getInt16(o + 3, true) / 100, z: d.getInt16(o + 5, true) / 100,
     yaw: d.getUint16(o + 7, true) / 65535 * TAU, pitch: d.getInt8(o + 9) / 80, vx: d.getInt8(o + 10) / 2.5, vz: d.getInt8(o + 11) / 2.5,
-    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: e & 127, v: (vb & 4095) - 1, lug: (vb >> 12) & 3, nada: !!(vb & 0x4000), sobe: !!(vb & 0x8000),
+    f, w, mode: MODES[f & 7], hp: d.getUint8(o + 14), sh: d.getUint8(o + 15), em: e & 127, v: (vb & 4095) - 1, lug: (vb >> 12) & 3, nada: !!(vb & 0x4000), sobe: !!(vb & 0x8000) && MODES[f & 7] !== 'heli', fio: !!(vb & 0x8000) && MODES[f & 7] === 'heli',
   };
 }
 // guarda um estado já aberto (c) com o lugar de m
@@ -54,7 +54,7 @@ export function fechaPacote(d, o, i, m, c) {
   d.setUint8(o, i); pos(1, m.x); pos(3, m.y); pos(5, m.z);
   d.setUint16(o + 7, Math.round((((m.yaw % TAU) + TAU) % TAU) / TAU * 65535), true);
   curto(9, m.pitch * 80); curto(10, m.vx * 2.5); curto(11, m.vz * 2.5);
-  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w & 255); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em | (c.w & 256 ? 128 : 0)); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12) | (c.nada ? 0x4000 : 0) | (c.sobe ? 0x8000 : 0), true);
+  d.setUint8(o + 12, c.f); d.setUint8(o + 13, c.w & 255); d.setUint8(o + 14, c.hp); d.setUint8(o + 15, c.sh); d.setUint8(o + 16, c.em | (c.w & 256 ? 128 : 0)); d.setUint16(o + 17, (c.v + 1) | (c.lug << 12) | (c.nada ? 0x4000 : 0) | (c.sobe || c.fio ? 0x8000 : 0), true);
 }
 // entre dois momentos p e q: curva suave que respeita a velocidade nas pontas
 export function meio(p, q, rt, out) {
@@ -208,7 +208,7 @@ export class Sync {
     // já avisou que desceu do veículo: pacote velho não coloca de volta
     // e o contrário: já avisou que entrou, e este pacote ainda é de quando estava a pé
     if (a.vehicle && c.mode !== 'drive' && c.t <= a.vehicle.desde[a.seat] + 0.03) return;
-    if (!a.cineHold) this.setMode(a, c.mode === 'drive' && c.t <= (a.outT ?? -1) ? 'ground' : c.mode, c.v, now, c.lug);
+    if (!a.cineHold) this.setMode(a, c.mode === 'drive' && c.t <= (a.outT ?? -1) ? 'ground' : c.mode, c.v, now, c.lug, c.fio);
     if (!a.cineHold && a.mode !== 'plane') {
       a.pos.set(x, y, z);
       a.vel.set(vx, vy, vz);
@@ -220,7 +220,7 @@ export class Sync {
     a.crouching = !!(c.f & 8); it.aim = !!(c.f & 16); a.onGround = !!(c.f & 32); it.sprint = !!(c.f & 64);
     if (a.down !== down && now - (a.downAt ?? -9) > 1.2) a.setDown(down); // o aviso de queda chega antes da posição
     this.hold(a, c.w, dt);
-    if (c.mode === 'heli' && !c.lug && a.heli) a.heli.hp = Math.min(a.heli.hp, (c.em / 100) * HELI.vida);
+    if (c.mode === 'heli' && c.v === a.id && a.heli) a.heli.hp = Math.min(a.heli.hp, (c.em / 100) * HELI.vida);
     const em = c.mode === 'heli' ? null : EMOTES[c.em] || null;
     if (a.emote !== em && !a.cineHold && !this.game.places.has(a.team)) { a.emote = em; a.emoteTime = 0; }
   }
@@ -241,14 +241,14 @@ export class Sync {
     if (w & 128) { const who = this.game.mates(a).filter((m) => m.alive && m.down).sort((m, n) => m.pos.distanceToSquared(a.pos) - n.pos.distanceToSquared(a.pos))[0]; if (who) { a.reviving ||= { who, t: 0 }; a.reviving.t += dt; } } else a.reviving = null;
   }
 
-  setMode(a, m, vid, now, lug = 0) {
+  setMode(a, m, vid, now, lug = 0, fio = false) {
     const g = this.game;
     if (m === 'drive') {
       const v = g.vehicles.byId.get(vid);
       // o aviso de entrada ou de troca de banco pode ter chegado antes deste pacote
       if (v && (a.vehicle !== v || (a.seat !== lug && !a.entra && now - v.desde[a.seat] > 1.2))) { const o = v.seats[lug]; if (!o || o.remote) { if (o && o !== a) g.vehicles.exit(o, true); g.vehicles.enter(a, v, true, now, lug, true); } }
     } else if (a.vehicle) g.vehicles.exit(a, true);
-    if (m === 'heli') g.helis.deLonge(a, vid, lug); else if (a.heli && a.mode === 'heli') g.helis.solta(a);
+    if (m === 'heli') g.helis.deLonge(a, vid, lug, fio); else if (a.heli && a.mode === 'heli') g.helis.solta(a);
     const old = a.mode;
     if (old === m) return;
     if (old === 'parachute') g.deploy.pack(a);

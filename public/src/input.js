@@ -32,7 +32,7 @@ export class Input {
   reset() {
     this.keys.clear();
     this.edges.clear();
-    this.fire = this.aim = this.crouch = this.impulso = false;
+    this.fire = this.aim = this.crouch = this.impulso = this.sobe = this.desce = false;
     this.lookX = this.lookY = 0;
     this.joy.x = this.joy.y = 0;
     this.pointers.clear();
@@ -57,7 +57,7 @@ export class Input {
   }
 
   bind() {
-    const KEYS = { Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyF: 'use', KeyQ: 'heal', KeyH: 'heal', Digit1: 's0', Digit2: 's1', Digit3: 's2', Digit4: 's3', Digit5: 's-1', KeyX: 's-1', KeyM: 'map', Tab: 'map', KeyP: 'pause', Escape: 'pause', KeyB: 'dance', KeyG: 'ability', KeyV: 'wall', KeyT: 'healnext', KeyZ: 'fala', KeyN: 'mochila', KeyI: 'mochila', Enter: 'launch' };
+    const KEYS = { Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyF: 'use', KeyQ: 'heal', KeyH: 'heal', Digit1: 's0', Digit2: 's1', Digit3: 's2', Digit4: 's3', Digit5: 's-1', KeyX: 's-1', KeyM: 'map', Tab: 'map', KeyP: 'pause', Escape: 'pause', KeyB: 'dance', KeyG: 'ability', KeyV: 'wall', KeyT: 'healnext', KeyZ: 'fala', KeyL: 'corda', KeyN: 'mochila', KeyI: 'mochila', Enter: 'launch' };
     addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
@@ -110,7 +110,7 @@ export class Input {
         role = btn.dataset.btn;
         btn.classList.add('down');
         if (role === 'fire') this.fire = true;
-        else if (role === 'impulso') this.impulso = true;
+        else if (role === 'impulso' || role === 'sobe' || role === 'desce') this[role] = true;
         else if (role === 'aim') { this.aim = !this.aim; btn.classList.toggle('on', this.aim); }
         else if (role === 'crouch') { this.crouch = !this.crouch; btn.classList.toggle('on', this.crouch); }
         else this.press(role);
@@ -138,7 +138,7 @@ export class Input {
         info.x = info.ox + dx * k;
         info.y = info.oy + dy * k;
         this.paintJoy(info);
-      } else if (info.role === 'look' || info.role === 'fire' || info.role === 'impulso') {
+      } else if (info.role === 'look' || info.role === 'fire' || info.role === 'impulso' || info.role === 'sobe' || info.role === 'desce') {
         this.lookX += (p.x - info.x) * 0.0062 * this.sens;
         this.lookY += (p.y - info.y) * 0.0048 * this.sens;
         info.x = p.x;
@@ -151,7 +151,7 @@ export class Input {
       this.pointers.delete(e.pointerId);
       if (info.btn) info.btn.classList.remove('down');
       if (info.role === 'fire') this.fire = false;
-      if (info.role === 'impulso') this.impulso = false;
+      if (info.role === 'impulso' || info.role === 'sobe' || info.role === 'desce') this[info.role] = false;
       if (info.role === 'joy') { this.joy.x = this.joy.y = 0; this.paintJoy(null); }
     };
     this.layer.addEventListener('pointerdown', down);

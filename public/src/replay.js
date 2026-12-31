@@ -177,20 +177,20 @@ export class Cena {
     a.crouching = !!(c.f & 8); it.aim = !!(c.f & 16); a.onGround = !!(c.f & 32); it.sprint = !!(c.f & 64); a.down = !!(c.f & 128);
     Sync.prototype.agua.call(MAO, a, c); Sync.prototype.hold.call(MAO, a, c.w, dt);
     // veículo: uma cópia do que ele dirigia
-    const v = c.mode === 'drive' && c.v >= 0 ? this.game.vehicles.byId.get(c.v) : null, h = c.mode === 'heli' && !c.lug, n = v ? c.v : h ? 'h' : null, tem = this.carros.get(a);
+    const v = c.mode === 'drive' && c.v >= 0 ? this.game.vehicles.byId.get(c.v) : null, h = c.mode === 'heli' && !c.lug && (c.v === i || c.v < 0), n = v ? c.v : h ? 'h' : null, tem = this.carros.get(a);
     // carona: o rumo do veículo vem de quem está no volante
     const chofer = v && c.lug > 0 ? this.rec.cfg.elenco.findIndex((_, j) => { const [z] = this.rec.par(j, this.t); return z?.mode === 'drive' && z.v === c.v && !z.lug; }) : -1;
     if (v) { a.vehicle = { kind: v.kind, k: v.k, alt: m.pitch }; a.seat = c.lug; a.rumo = chofer >= 0 ? this.rec.par(chofer, this.t)[0].yaw : m.yaw; a.pose ||= (b) => this.game.vehicles.pose(b, a); } else if (a.vehicle) { a.vehicle = null; a.seat = 0; a.rumo = null; a.pose = null; }
     // helicóptero: cada um no seu banco; o desenho acompanha o piloto
-    if (c.mode === 'heli') { const q = c.lug && this.rec.par(c.v, this.t)[0]; a.hseat = c.lug; a.rumo = (q?.mode === 'heli' ? q.yaw : m.yaw) + (BANCOS[c.lug]?.vira || 0); a.pose = a.pose?.heli ? a.pose : Object.assign((b) => poseHeli(b, a), { heli: 1 }); }
-    else if (a.pose?.heli) { a.pose = null; a.hseat = 0; a.rumo = null; }
+    if (c.mode === 'heli') { const pend = c.fio && c.v !== i, q = c.lug && this.rec.par(c.v, this.t)[0]; a.hseat = c.lug; a.corda = pend ? a.corda || { d: 5, anda: 0, fase: 0, t: 1 } : null; a.rumo = (q?.mode === 'heli' ? q.yaw : m.yaw) + (BANCOS[c.lug]?.vira || 0); a.pose = a.pose?.heli ? a.pose : Object.assign((b) => poseHeli(b, a), { heli: 1 }); }
+    else if (a.pose?.heli) { a.pose = null; a.hseat = 0; a.rumo = null; a.corda = null; }
     if (chofer >= 0 && this.fant.has(chofer)) { if (tem) tem.m.visible = false; return; }
     if (n == null) { if (tem) tem.m.visible = false; return; }
     if (tem?.n !== n) { if (tem) this.root.remove(tem.m); const m3 = v ? v.g.clone() : modeloHeli(); this.root.add(m3); this.carros.set(a, { n, m: m3 }); }
     const m3 = this.carros.get(a).m; m3.visible = true;
     const bc = v ? v.k.bancos[a.seat] : null, ry = v ? a.rumo : a.yaw, sy = Math.sin(ry), cy = Math.cos(ry);
     m3.position.set(a.pos.x - (bc ? cy * bc.x + sy * bc.z : 0), a.pos.y - (v ? v.k.seat + v.y0 : 0), a.pos.z + (bc ? sy * bc.x - cy * bc.z : 0)); m3.rotation.set(h ? Math.min(0.22, Math.hypot(a.vel.x, a.vel.z) * 0.014) : 0, ry, 0);
-    if (h) giraHeli(m3, dt);
+    if (h) { giraHeli(m3, dt); m3.userData.reta.visible = c.fio; }
   }
   evento(e) {
     const a = this.fant.get(e[2]), g = this.game;

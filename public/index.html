@@ -860,10 +860,11 @@ body.cine #touch,body.cine #topleft,body.cine #topright,body.cine #bottom,body.c
 #abCd:empty{display:none}
 #wallN{position:absolute;right:-4px;top:-4px;background:var(--ouro);color:var(--noite);border-radius:9px;min-width:18px;font-size:11px;padding:1px 4px}
 #touch [data-btn].wait{filter:grayscale(.8);opacity:.65}
-body.heli #touch [data-btn="jump"],body.heli #touch [data-btn="use"]{display:grid}
-body.heli #touch [data-btn="jump"]{width:88px;height:88px;right:max(34px,env(safe-area-inset-right));bottom:48px;background:rgba(255,79,154,.82);font-size:14px}
-body.heli #touch [data-btn="use"]{right:146px;bottom:40px}
-body.heli #bPula b{display:block!important}body.heli #bPula svg{display:none!important}
+#touch [data-btn="sobe"],#touch [data-btn="desce"],#touch [data-btn="corda"],body.heli #touch [data-btn="jump"]{display:none}
+body.heli #touch [data-btn="sobe"],body.heli #touch [data-btn="desce"],body.heli #touch [data-btn="corda"],body.heli #touch [data-btn="use"]{display:grid;align-content:center}
+#touch [data-btn="sobe"],#touch [data-btn="desce"]{width:84px;height:84px;right:max(30px,env(safe-area-inset-right));font-size:12px;background:rgba(255,79,154,.8)}#touch [data-btn="sobe"]{bottom:126px}#touch [data-btn="desce"]{bottom:32px;background:rgba(107,47,214,.8)}
+#touch [data-btn="corda"]{right:132px;bottom:36px;width:74px;height:74px;font-size:11.5px;background:rgba(217,179,122,.92);color:var(--noite)}
+body.heli #touch [data-btn="use"]{right:136px;bottom:122px}
 #heliBar{position:absolute;left:50%;top:44px;transform:translateX(-50%);width:210px;text-align:center;font-size:13px}
 #heliBar b{display:block;text-shadow:0 1px 3px #000,0 0 6px #000}#heliBar p{margin:3px 0 0;height:9px;border-radius:6px;background:rgba(26,20,51,.8);overflow:hidden}#heliBar i{display:block;height:100%;width:100%;border-radius:6px;transition:width .15s}
 #invfx{position:absolute;inset:0;box-shadow:inset 0 0 70px 18px rgba(150,100,255,.75);display:flex;justify-content:center;align-items:flex-start}
@@ -927,6 +928,9 @@ body.heli #bPula b{display:block!important}body.heli #bPula svg{display:none!imp
     <button type="button" data-btn="use" id="bUse" class="hidden">PEGAR</button>
     <button type="button" data-btn="impulso" id="bImpulso"><svg viewBox="0 0 24 24"><path d="M3 17c4 0 5-9 11-9h4M14 4l5 4-5 4"/></svg>IMPULSO</button>
     <button type="button" data-btn="troca" id="bTroca" class="hidden">PEGAR O<br>VOLANTE</button>
+    <button type="button" data-btn="sobe" aria-label="Subir"><svg viewBox="0 0 24 24"><path d="m5 14 7-7 7 7"/></svg>SUBIR</button>
+    <button type="button" data-btn="desce" aria-label="Descer"><svg viewBox="0 0 24 24"><path d="m5 10 7 7 7-7"/></svg>DESCER</button>
+    <button type="button" data-btn="corda" id="bCorda">CORDA</button>
     <button type="button" data-btn="ability" id="bAbility" aria-label="Habilidade"><span id="abName">PODER</span><b id="abCd"></b></button>
     <button type="button" data-btn="wall" id="bWall" aria-label="Parede de concreto">PAREDE<b id="wallN">3</b></button>
   </div>
